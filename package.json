@@ -13,7 +13,10 @@
     "prisma:studio": "prisma studio",
     "db:seed": "node prisma/seed.js",
     "lint": "eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "test": "node --test \"tests/unit/**/*.test.js\" \"tests/api/**/*.test.js\"",
+    "test:integration": "node --test --test-concurrency=1 \"tests/integration/**/*.test.js\"",
+    "check": "npm run lint && npm test"
   },
   "keywords": [
     "node",
@@ -59,7 +62,9 @@
     "winston": "^3.14.2"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.4",
     "eslint": "^9.11.0",
+    "globals": "^14.0.0",
     "nodemon": "^3.1.7",
     "prettier": "^3.3.3"
   },

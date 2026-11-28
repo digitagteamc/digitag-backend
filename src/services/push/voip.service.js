@@ -69,7 +69,7 @@ async function sendIncomingCallVoipPush(userId, { callId, channelName, callerNam
   );
 }
 
-async function registerVoipToken(userId, voipToken, deviceFcmToken) {
+async function registerVoipToken(userId, voipToken, _deviceFcmToken) {
   // A VoIP token belongs to whichever device row is currently this user's
   // most-recently-registered one — matches how registerFcmToken already
   // works per-device rather than per-user.

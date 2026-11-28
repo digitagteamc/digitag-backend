@@ -5,10 +5,12 @@ const app = require('./app');
 const env = require('./config/env');
 const logger = require('./utils/logger');
 const { connectDb, disconnectDb } = require('./config/db');
+const cache = require('./services/cache/cache.service');
 const { schedulePruneRefreshTokens } = require('./jobs/pruneRefreshTokens');
 const { scheduleSendBroadcasts } = require('./jobs/sendScheduledBroadcasts');
 
 async function bootstrap() {
+  for (const warning of env.configWarnings) logger.warn(`[config] ${warning}`);
   await connectDb();
   schedulePruneRefreshTokens();
   scheduleSendBroadcasts();
@@ -25,7 +27,7 @@ async function bootstrap() {
   const shutdown = async (signal) => {
     logger.info(`${signal} received. Shutting down...`);
     server.close(async () => {
-      await disconnectDb();
+      await Promise.allSettled([disconnectDb(), cache.disconnect()]);
       process.exit(0);
     });
     setTimeout(() => process.exit(1), 10000).unref();

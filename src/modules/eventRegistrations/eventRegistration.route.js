@@ -19,6 +19,15 @@ const registerLimiter = createRateLimiter('event-register', {
   message: { success: false, message: 'Too many attempts, try again shortly.' },
 });
 
+// Each call sends a paid WhatsApp message — public (ticket code only), so cap
+// it per ticket and per IP or one leaked link could be replayed indefinitely.
+const resendLimiter = createRateLimiter('event-resend-whatsapp', {
+  windowMs: 10 * 60 * 1000,
+  max: 3,
+  keyGenerator: (req) => `${req.params.ticketCode}:${req.ip}`,
+  message: { success: false, message: 'Ticket already re-sent recently — check WhatsApp, or try again in a few minutes.' },
+});
+
 const router = Router();
 
 router.post(
@@ -31,6 +40,6 @@ router.post(
 
 router.get('/:ticketCode', validateRequest({ params: ticketCodeParam }), controller.getByTicketCode);
 router.get('/:ticketCode/qr.png', validateRequest({ params: ticketCodeParam }), controller.getQrPng);
-router.post('/:ticketCode/resend-whatsapp', validateRequest({ params: ticketCodeParam }), controller.resendWhatsapp);
+router.post('/:ticketCode/resend-whatsapp', resendLimiter, validateRequest({ params: ticketCodeParam }), controller.resendWhatsapp);
 
 module.exports = router;

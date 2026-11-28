@@ -120,7 +120,8 @@ async function listApplications(query = {}) {
 async function getApplication(id) {
   const application = await prisma.celebrityApplication.findUnique({ where: { id } });
   if (!application) throw ApiError.notFound('Application not found');
-  const { submitTokenHash, signatureKey, photoKey, ...rest } = application;
+  // submitTokenHash is pulled out only so it never reaches the response.
+  const { submitTokenHash: _submitTokenHash, signatureKey, photoKey, ...rest } = application;
   const signedUrl = (key) => (key ? s3UploadService.getSignedReadUrl(key).catch(() => null) : null);
   const [signatureUrl, photoUrl] = await Promise.all([signedUrl(signatureKey), signedUrl(photoKey)]);
   return { ...rest, signatureUrl, photoUrl };

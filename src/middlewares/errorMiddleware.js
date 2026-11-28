@@ -9,7 +9,6 @@ function notFoundHandler(_req, res) {
   return failure(res, { statusCode: STATUS.NOT_FOUND, message: MESSAGES.GENERIC.NOT_FOUND });
 }
 
-// eslint-disable-next-line no-unused-vars
 function errorHandler(err, req, res, _next) {
   // Prisma known errors
   if (err && err.code && typeof err.code === 'string' && err.code.startsWith('P')) {

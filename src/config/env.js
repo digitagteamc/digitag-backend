@@ -195,4 +195,32 @@ env.isProduction = env.NODE_ENV === 'production';
 env.isDevelopment = env.NODE_ENV === 'development';
 env.isTest = env.NODE_ENV === 'test';
 
+// Production boot guards. The JWT secrets above fall back to well-known dev
+// values so local setups work with no .env — on a production server that
+// fallback would let anyone mint valid access tokens, so refuse to start.
+const DEV_SECRETS = new Set(['dev_access_secret', 'dev_refresh_secret']);
+function assertProductionConfig(e) {
+  if (!e.isProduction) return [];
+  const problems = [];
+  const warnings = [];
+  for (const key of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET']) {
+    if (DEV_SECRETS.has(e[key])) problems.push(`${key} is unset (using the public dev default)`);
+    else if (String(e[key]).length < 32) warnings.push(`${key} is shorter than 32 characters`);
+  }
+  if (e.JWT_ACCESS_SECRET === e.JWT_REFRESH_SECRET) {
+    warnings.push('JWT_ACCESS_SECRET and JWT_REFRESH_SECRET are identical');
+  }
+  if (problems.length) {
+    throw new Error(`Refusing to start in production:\n- ${problems.join('\n- ')}`);
+  }
+  // Not fatal, but each of these silently weakens a control in production.
+  if (e.RATE_LIMIT.store !== 'redis') warnings.push('RATE_LIMIT_STORE is not "redis": rate limits are counted per process, not per server fleet');
+  if (e.CORS_ORIGIN === '*') warnings.push('CORS_ORIGIN is "*": any website origin is accepted');
+  if (String(e.OTP_PROVIDER).toLowerCase() === 'mock') warnings.push('OTP_PROVIDER is "mock": /auth/send-otp delivers no SMS');
+  return warnings;
+}
+
+env.configWarnings = assertProductionConfig(env);
+env.assertProductionConfig = assertProductionConfig;
+
 module.exports = env;

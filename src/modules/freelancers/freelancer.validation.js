@@ -1,5 +1,5 @@
 const Joi = require('joi');
-const { url, email, uuid } = require('../../validations/common.validation');
+const { email, uuid } = require('../../validations/common.validation');
 
 const EXPERIENCE_LEVELS = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED', 'EXPERT'];
 const AVAILABILITIES = ['AVAILABLE', 'BUSY', 'NOT_AVAILABLE'];

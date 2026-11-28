@@ -122,4 +122,13 @@ async function ping() {
   }
 }
 
-module.exports = { get, set, del, delPattern, wrap, ping, getClient };
+/** Closes the connection and stops reconnect attempts (graceful shutdown, tests). */
+async function disconnect() {
+  if (!client) return;
+  const c = client;
+  client = null;
+  connected = false;
+  await c.quit().catch(() => c.disconnect());
+}
+
+module.exports = { get, set, del, delPattern, wrap, ping, getClient, disconnect };
