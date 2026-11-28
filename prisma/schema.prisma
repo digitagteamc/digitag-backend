@@ -416,6 +416,11 @@ model Post {
   collaborationType CollaborationType @default(UNPAID)
   category          String?
   budget            String?
+  // Rupee bounds parsed from `budget` ("₹10,000 - ₹25,000" → 10000/25000;
+  // "₹5,00,000+" → 500000/null) so Paid Collabs can sort by pay and total
+  // the weekly open budget in SQL. Kept in sync wherever budget is written.
+  budgetMin         Int?
+  budgetMax         Int?
   isActive          Boolean           @default(true)
   isHidden          Boolean           @default(false)
   // Owner-driven lifecycle, separate from isActive (delete) and isHidden
@@ -464,6 +469,11 @@ model Post {
   @@index([isActive])
   @@index([createdAt])
   @@index([role, isActive, createdAt])
+  // Paid Collabs / Opportunities: open brand requirements, newest or by pay.
+  @@index([role, status, isActive, createdAt])
+  @@index([role, status, isActive, budgetMin])
+  // `targetRoles has <role>` — array containment needs GIN, not B-tree.
+  @@index([targetRoles], type: Gin)
   @@index([expiresAt])
   @@index([boostedUntil])
 }
@@ -555,6 +565,10 @@ model Collaboration {
   receiverId  String
   postId      String?
   message     String?
+  // "Apply to Collab" on a brand requirement: the applicant's quote in whole
+  // rupees and up to 6 links to past work. Null / empty for plain requests.
+  quoteAmount Int?
+  sampleLinks String[]            @default([])
   status      CollaborationStatus @default(PENDING)
   respondedAt DateTime?
   createdAt   DateTime            @default(now())
@@ -566,6 +580,8 @@ model Collaboration {
   conversation Conversation?
 
   @@unique([senderId, receiverId, postId])
+  // Per-requirement lookups: "View Responses", filled-spot counts.
+  @@index([postId, status])
   @@index([receiverId, status])
   @@index([senderId, status])
   @@index([createdAt])

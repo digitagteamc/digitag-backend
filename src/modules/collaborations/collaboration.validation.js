@@ -7,6 +7,13 @@ const createSchema = Joi.object({
   // The app's brand-requirement screens send requirementId — it is the post id.
   requirementId: uuid.optional(),
   message: Joi.string().trim().max(1000).allow('', null).optional(),
+  // Apply to Collab extras (brand requirements).
+  quoteAmount: Joi.number().integer().min(0).max(1000000000).allow(null).optional(),
+  sampleLinks: Joi.array()
+    .items(Joi.string().trim().uri({ scheme: ['http', 'https'] }).max(500))
+    .max(6)
+    .unique()
+    .optional(),
 });
 
 const respondSchema = Joi.object({

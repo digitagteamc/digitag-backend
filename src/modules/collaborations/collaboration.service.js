@@ -57,6 +57,8 @@ function shapeCollab(collab) {
     postId: collab.postId,
     requirementId: collab.post?.role === 'BRAND' ? collab.postId : null,
     message: collab.message,
+    quoteAmount: collab.quoteAmount ?? null,
+    sampleLinks: collab.sampleLinks || [],
     status: collab.status,
     respondedAt: collab.respondedAt,
     createdAt: collab.createdAt,
@@ -78,7 +80,11 @@ async function getCollabRequestQuota(userId) {
   return { used, limit: FREE_COLLAB_REQUESTS_PER_MONTH, remaining: Math.max(FREE_COLLAB_REQUESTS_PER_MONTH - used, 0) };
 }
 
-async function createCollaboration(senderId, { receiverId, postId = null, requirementId = null, message = null }, senderRole) {
+async function createCollaboration(
+  senderId,
+  { receiverId, postId = null, requirementId = null, message = null, quoteAmount = null, sampleLinks = [] },
+  senderRole,
+) {
   postId = postId || requirementId;
   if (senderId === receiverId) {
     throw ApiError.badRequest('You cannot send a collaboration request to yourself');
@@ -134,20 +140,38 @@ async function createCollaboration(senderId, { receiverId, postId = null, requir
     throw ApiError.conflict('You already have an active collaboration with this user');
   }
 
-  const collab = existing
-    ? await prisma.collaboration.update({
-        where: { id: existing.id },
-        data: {
-          message: message || null,
-          status: 'PENDING',
-          respondedAt: null,
-        },
-        include: { sender: userInclude, receiver: userInclude, post: postInclude },
-      })
-    : await prisma.collaboration.create({
-        data: { senderId, receiverId, postId: postId || null, message: message || null },
+  const application = {
+    message: message || null,
+    quoteAmount: quoteAmount ?? null,
+    sampleLinks: Array.isArray(sampleLinks) ? sampleLinks : [],
+  };
+  let collab;
+  if (existing) {
+    // Re-applying after a cancel/decline. The status guard in the WHERE makes
+    // this atomic: if a concurrent submit already flipped it to PENDING, no
+    // row matches and we report the duplicate instead of double-notifying.
+    const { count } = await prisma.collaboration.updateMany({
+      where: { id: existing.id, status: { notIn: ['PENDING', 'ACCEPTED'] } },
+      data: { ...application, status: 'PENDING', respondedAt: null },
+    });
+    if (!count) throw ApiError.conflict('A pending request already exists for this recipient');
+    collab = await prisma.collaboration.findUnique({
+      where: { id: existing.id },
+      include: { sender: userInclude, receiver: userInclude, post: postInclude },
+    });
+  } else {
+    try {
+      collab = await prisma.collaboration.create({
+        data: { senderId, receiverId, postId: postId || null, ...application },
         include: { sender: userInclude, receiver: userInclude, post: postInclude },
       });
+    } catch (err) {
+      // Double-tap / retry raced past the findFirst above: the unique
+      // (senderId, receiverId, postId) index caught it.
+      if (err?.code === 'P2002') throw ApiError.conflict('A pending request already exists for this recipient');
+      throw err;
+    }
+  }
 
   const senderName = displayName(collab.sender);
   await push.sendToUser(receiverId, (t) =>

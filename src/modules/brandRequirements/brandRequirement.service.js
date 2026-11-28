@@ -3,6 +3,7 @@ const { ApiError } = require('../../utils/apiResponse');
 const { ROLES } = require('../../constants/roles');
 const { parsePagination, buildPaginationMeta } = require('../../utils/pagination');
 const postService = require('../posts/post.service');
+const categoryService = require('../categories/category.service');
 
 // The app's "Who are you looking for?" requirements, stored as brand posts so
 // they share the creator feed, Collab requests (postId) and applicant flow.
@@ -10,24 +11,35 @@ const postService = require('../posts/post.service');
 // freelancersCanSee); AGENCIES ones to Freelancers too.
 
 const brandUserSelect = {
-  select: { id: true, brandProfile: { select: { name: true, profilePicture: true } } },
+  select: {
+    id: true,
+    brandProfile: { select: { name: true, profilePicture: true, industry: true, city: true } },
+  },
 };
+
+// A spot is filled once the brand accepts an applicant (or completes the work).
+const FILLED_STATUSES = ['ACCEPTED', 'COMPLETED'];
 
 // Older brand posts have no requirementTarget — they count as CREATORS.
 // (A bare NOT would drop them: NULL never satisfies NOT (col = 'AGENCIES').)
 const creatorTargetWhere = { OR: [{ requirementTarget: null }, { requirementTarget: { not: 'AGENCIES' } }] };
 
-function shapeRequirement(post, pitchCount) {
+function shapeRequirement(post, { pitchCount, filledCount } = {}) {
+  const filled = filledCount ?? 0;
   return {
     id: post.id,
     brandUserId: post.userId,
     title: post.title,
     budget: post.budget,
+    budgetMin: post.budgetMin ?? null,
+    budgetMax: post.budgetMax ?? null,
     targetType: post.requirementTarget || 'CREATORS',
     freelancersCanSee: post.targetRoles.includes(ROLES.FREELANCER),
     category: post.category,
     creatorCountMin: post.creatorCountMin,
     creatorCountMax: post.creatorCountMax,
+    filledCount: filled,
+    spotsLeft: post.creatorCountMax != null ? Math.max(post.creatorCountMax - filled, 0) : null,
     genderPreference: post.genderPreference,
     deliverables: post.deliverables,
     visibility: post.visibility,
@@ -40,6 +52,78 @@ function shapeRequirement(post, pitchCount) {
     brandUser: post.user,
   };
 }
+
+/** postId → accepted/completed applicant count, one grouped query per page. */
+async function filledCounts(postIds) {
+  if (!postIds.length) return new Map();
+  const rows = await prisma.collaboration.groupBy({
+    by: ['postId'],
+    where: { postId: { in: postIds }, status: { in: FILLED_STATUSES } },
+    _count: { _all: true },
+  });
+  return new Map(rows.map((r) => [r.postId, r._count._all]));
+}
+
+// ---------------------------------------------------------------------------
+// Viewer fit — the Apply to Collab checklist and the list's match score.
+// ---------------------------------------------------------------------------
+
+const norm = (v) => String(v || '').trim().toLowerCase();
+
+/** The viewing creator/freelancer's profile, with category UUIDs resolved to names. */
+async function loadViewerProfile(user) {
+  if (user.role !== ROLES.CREATOR && user.role !== ROLES.FREELANCER) return null;
+  const select = { categories: true, categoryId: true, bio: true, profilePicture: true, instagramHandle: true };
+  const profile = user.role === ROLES.CREATOR
+    ? await prisma.creatorProfile.findUnique({
+        where: { userId: user.id },
+        select: { ...select, isAvailableForCollab: true },
+      })
+    : await prisma.freelancerProfile.findUnique({ where: { userId: user.id }, select });
+  if (!profile) return { categoryNames: new Set(), profile: null };
+  const ids = [...(profile.categories || []), profile.categoryId].filter(Boolean);
+  const map = await categoryService.resolveCategoryMap(ids);
+  const categoryNames = new Set();
+  for (const c of map.values()) {
+    if (c.name) categoryNames.add(norm(c.name));
+    if (c.slug) categoryNames.add(norm(c.slug));
+  }
+  return { categoryNames, profile };
+}
+
+function categoryMatches(viewer, post) {
+  if (!post.category || !viewer) return null;
+  const want = norm(post.category);
+  for (const have of viewer.categoryNames) {
+    if (have === want || have.includes(want) || want.includes(have)) return true;
+  }
+  return false;
+}
+
+/** Checklist rows: met is true/false when the profile tells us, null when it can't. */
+function requirementChecks(post, viewer) {
+  const rows = [];
+  if (post.category) rows.push({ label: `${post.category} profile`, met: categoryMatches(viewer, post) });
+  if (post.genderPreference && !/^(any|all|no preference)$/i.test(post.genderPreference.trim())) {
+    // Gender isn't stored on profiles — listed as a requirement, never scored.
+    rows.push({ label: `${post.genderPreference} creators`, met: null });
+  }
+  const p = viewer?.profile;
+  rows.push({ label: 'Profile photo and bio', met: viewer ? Boolean(p?.profilePicture && p?.bio) : null });
+  rows.push({ label: 'Instagram linked', met: viewer ? Boolean(p?.instagramHandle) : null });
+  if (p && 'isAvailableForCollab' in p) {
+    rows.push({ label: 'Open to collaborations', met: Boolean(p.isAvailableForCollab) });
+  }
+  return rows;
+}
+
+function matchScore(checks) {
+  const known = checks.filter((c) => c.met !== null);
+  if (!known.length) return null;
+  return Math.round((known.filter((c) => c.met).length / known.length) * 100);
+}
+
+// ---------------------------------------------------------------------------
 
 async function createRequirement(user, data) {
   if (user.role !== ROLES.BRAND) throw ApiError.forbidden('Only brand accounts can post a requirement');
@@ -57,7 +141,7 @@ async function createRequirement(user, data) {
     visibility: data.visibility,
   });
   const row = await prisma.post.findUnique({ where: { id: post.id }, include: { user: brandUserSelect } });
-  return shapeRequirement(row, 0);
+  return shapeRequirement(row, { pitchCount: 0, filledCount: 0 });
 }
 
 async function listMyRequirements(user, query = {}) {
@@ -76,27 +160,28 @@ async function listMyRequirements(user, query = {}) {
     }),
     prisma.post.count({ where }),
   ]);
+  const filled = await filledCounts(posts.map((p) => p.id));
   return {
-    items: posts.map((p) => shapeRequirement(p, p._count.collaborations)),
+    items: posts.map((p) => shapeRequirement(p, { pitchCount: p._count.collaborations, filledCount: filled.get(p.id) })),
     meta: buildPaginationMeta({ total, page, limit }),
   };
 }
 
-/** "Opportunities For You" — open brand requirements visible to my role. */
-async function listOpenRequirements(user, query = {}) {
-  const { page, limit, skip, take } = parsePagination(query);
+/** Open, visible brand requirements for this viewer — before niche / sort. */
+async function openRequirementsWhere(user, query) {
+  const and = [{ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }];
   const where = {
     role: ROLES.BRAND,
-    targetRoles: { has: user.role },
+    status: 'OPEN',
     isActive: true,
     isHidden: false,
-    status: 'OPEN',
+    targetRoles: { has: user.role },
     user: { status: 'ACTIVE' },
-    OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+    AND: and,
   };
   if (query.category) where.category = { contains: query.category, mode: 'insensitive' };
   if (query.targetType === 'AGENCIES') where.requirementTarget = 'AGENCIES';
-  else if (query.targetType === 'CREATORS') where.AND = [creatorTargetWhere];
+  else if (query.targetType === 'CREATORS') and.push(creatorTargetWhere);
 
   const blocks = await prisma.block.findMany({
     where: { OR: [{ blockerId: user.id }, { blockedId: user.id }] },
@@ -105,23 +190,98 @@ async function listOpenRequirements(user, query = {}) {
   if (blocks.length) {
     where.userId = { notIn: blocks.map((b) => (b.blockerId === user.id ? b.blockedId : b.blockerId)) };
   }
+  return where;
+}
 
-  const [posts, total] = await Promise.all([
-    prisma.post.findMany({ where, skip, take, orderBy: { createdAt: 'desc' }, include: { user: brandUserSelect } }),
+const withAnd = (where, clause) => ({ ...where, AND: [...where.AND, clause] });
+
+function nicheWhere(niche) {
+  const q = { contains: niche, mode: 'insensitive' };
+  return {
+    OR: [{ title: q }, { description: q }, { category: q }, { user: { brandProfile: { industry: q } } }],
+  };
+}
+
+/** Header card on Paid Collabs: live count and this week's open budget. */
+async function openSummary(where) {
+  const week = { ...where, createdAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) } };
+  const [liveCount, withMax, floorOnly] = await Promise.all([
     prisma.post.count({ where }),
+    prisma.post.aggregate({ where: { ...week, budgetMax: { not: null } }, _sum: { budgetMax: true } }),
+    // Open-ended ("₹5,00,000+") budgets count at their floor.
+    prisma.post.aggregate({ where: { ...week, budgetMax: null, budgetMin: { not: null } }, _sum: { budgetMin: true } }),
   ]);
-  // My own interest in each — so the app shows "Interested" instead of
-  // offering a second request the backend would reject as a duplicate.
-  const mine = posts.length
-    ? await prisma.collaboration.findMany({
-        where: { senderId: user.id, postId: { in: posts.map((p) => p.id) } },
-        select: { postId: true, status: true },
-      })
-    : [];
+  return { liveCount, weekBudget: (withMax._sum.budgetMax || 0) + (floorOnly._sum.budgetMin || 0) };
+}
+
+/** Best match: posts in the viewer's categories first, then the rest — both newest first, paged as one list. */
+async function findBestMatchPage(where, viewer, skip, take) {
+  const findPage = (w, s, t) => prisma.post.findMany({
+    where: w, skip: s, take: t, orderBy: { createdAt: 'desc' }, include: { user: brandUserSelect },
+  });
+  const cats = viewer ? [...viewer.categoryNames] : [];
+  if (!cats.length) return findPage(where, skip, take);
+
+  const matchOr = cats.map((c) => ({ category: { equals: c, mode: 'insensitive' } }));
+  const matched = withAnd(where, { OR: matchOr });
+  const rest = withAnd(where, { OR: [{ category: null }, { NOT: { OR: matchOr } }] });
+  const matchedTotal = await prisma.post.count({ where: matched });
+  const head = skip < matchedTotal ? await findPage(matched, skip, take) : [];
+  const remaining = take - head.length;
+  const tail = remaining > 0 ? await findPage(rest, Math.max(skip - matchedTotal, 0), remaining) : [];
+  return [...head, ...tail];
+}
+
+const PAY_ORDER = [
+  { budgetMin: { sort: 'desc', nulls: 'last' } },
+  { budgetMax: { sort: 'desc', nulls: 'first' } },
+  { createdAt: 'desc' },
+];
+
+/** "Opportunities For You" / Paid Collabs — open brand requirements visible to my role. */
+async function listOpenRequirements(user, query = {}) {
+  const { page, limit, skip, take } = parsePagination(query);
+  const baseWhere = await openRequirementsWhere(user, query);
+  const where = query.niche ? withAnd(baseWhere, nicheWhere(query.niche)) : baseWhere;
+  const sort = query.sort || 'newest';
+  const viewer = await loadViewerProfile(user);
+
+  const postsPromise = sort === 'best'
+    ? findBestMatchPage(where, viewer, skip, take)
+    : prisma.post.findMany({
+        where,
+        skip,
+        take,
+        orderBy: sort === 'pay' ? PAY_ORDER : [{ createdAt: 'desc' }],
+        include: { user: brandUserSelect },
+      });
+  const [posts, total, summary] = await Promise.all([
+    postsPromise,
+    prisma.post.count({ where }),
+    // Only the first page renders the header card.
+    page === 1 ? openSummary(baseWhere) : Promise.resolve(undefined),
+  ]);
+
+  const ids = posts.map((p) => p.id);
+  const [mine, filled] = await Promise.all([
+    // My own interest in each — so the app shows "Applied" instead of
+    // offering a second request the backend would reject as a duplicate.
+    ids.length
+      ? prisma.collaboration.findMany({
+          where: { senderId: user.id, postId: { in: ids } },
+          select: { postId: true, status: true },
+        })
+      : [],
+    filledCounts(ids),
+  ]);
   const myStatusByPost = new Map(mine.map((c) => [c.postId, c.status]));
   return {
-    items: posts.map((p) => ({ ...shapeRequirement(p), myInterestStatus: myStatusByPost.get(p.id) || null })),
-    meta: buildPaginationMeta({ total, page, limit }),
+    items: posts.map((p) => ({
+      ...shapeRequirement(p, { filledCount: filled.get(p.id) }),
+      myInterestStatus: myStatusByPost.get(p.id) || null,
+      matchScore: matchScore(requirementChecks(p, viewer)),
+    })),
+    meta: { ...buildPaginationMeta({ total, page, limit }), ...(summary && { summary }) },
   };
 }
 
@@ -130,14 +290,33 @@ async function getRequirementById(user, id) {
   const post = await prisma.post.findUnique({ where: { id }, include: { user: brandUserSelect } });
   if (!post || !post.isActive || post.role !== ROLES.BRAND) throw ApiError.notFound('Requirement not found');
 
-  if (post.userId !== user.id) {
+  const isOwner = post.userId === user.id;
+  if (!isOwner) {
     if (post.isHidden || post.status === 'CLOSED' || !post.targetRoles.includes(user.role)) {
       throw ApiError.notFound('Requirement not found');
     }
     await prisma.post.update({ where: { id }, data: { viewCount: { increment: 1 } } });
     post.viewCount += 1;
   }
-  return shapeRequirement(post);
+
+  const [filled, mine, viewer] = await Promise.all([
+    filledCounts([id]),
+    isOwner
+      ? null
+      : prisma.collaboration.findFirst({
+          where: { senderId: user.id, postId: id },
+          select: { id: true, status: true, message: true, quoteAmount: true, sampleLinks: true, createdAt: true, updatedAt: true },
+        }),
+    isOwner ? null : loadViewerProfile(user),
+  ]);
+  const checks = requirementChecks(post, viewer);
+  return {
+    ...shapeRequirement(post, { filledCount: filled.get(id) }),
+    myInterestStatus: mine?.status || null,
+    myApplication: mine || null,
+    requirements: checks,
+    matchScore: isOwner ? null : matchScore(checks),
+  };
 }
 
 module.exports = { createRequirement, listMyRequirements, listOpenRequirements, getRequirementById };

@@ -19,6 +19,11 @@ const createRequirementSchema = Joi.object({
 const listQuery = Joi.object({
   targetType: Joi.string().valid('CREATORS', 'AGENCIES').optional(),
   category: Joi.string().trim().max(100).optional(),
+  // Paid Collabs niche chip — matched against title, brief, category and brand industry.
+  niche: Joi.string().trim().max(50).optional(),
+  sort: Joi.string().valid('best', 'newest', 'pay').optional(),
+  page: Joi.number().integer().min(1).optional(),
+  limit: Joi.number().integer().min(1).max(100).optional(),
 }).unknown(true);
 
 module.exports = { createRequirementSchema, listQuery };

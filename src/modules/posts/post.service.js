@@ -9,6 +9,7 @@ const { isBlockedBetween } = require('../blocks/block.service');
 const logger = require('../../utils/logger');
 const categoryService = require('../categories/category.service');
 const { assertApprovedBrand } = require('../brands/brandApproval');
+const { parseBudget } = require('../../utils/budget');
 
 // Lazy require to avoid a circular dependency — feed.service.js requires post.service.js
 // for buildPostInclude/shapePost, so loading invalidateAllFeeds at the top here would grab
@@ -210,6 +211,7 @@ async function createPost(user, data) {
       collaborationType: data.collaborationType || 'UNPAID',
       category: data.category || null,
       budget: data.budget || null,
+      ...parseBudget(data.budget),
       imageUrl: data.imageUrl || null,
       imageKey: data.imageKey || null,
       imageUrls: Array.isArray(data.imageUrls) ? data.imageUrls : [],
@@ -383,6 +385,7 @@ async function updatePost(user, id, data) {
 
   const { boostHours, targetRoles, title, freelancerRequired, ...rest } = data;
   const updateData = boostHours !== undefined ? { ...rest, expiresAt: boostHoursToExpiresAt(boostHours) } : rest;
+  if (rest.budget !== undefined) Object.assign(updateData, parseBudget(rest.budget));
   if (existing.role === ROLES.BRAND) {
     if (freelancerRequired !== undefined) {
       updateData.targetRoles = normalizeTargetRoles(existing.role, freelancerRequired ? [ROLES.FREELANCER] : []);
