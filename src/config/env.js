@@ -109,6 +109,8 @@ const env = {
     webhookUrl: optional('TEAMC_WEBHOOK_URL'),
     webhookSecret: optional('TEAMC_WEBHOOK_SECRET'),
     serverKey: optional('TEAMC_SERVER_KEY'),
+    // Plans and prices come from here (Team Connect → Creators → Plans).
+    catalogUrl: optional('TEAMC_CATALOG_URL'),
   },
 
   // Agora
