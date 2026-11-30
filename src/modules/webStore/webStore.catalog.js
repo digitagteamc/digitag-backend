@@ -2,10 +2,10 @@
 // charging: the website only ever sends an item key, never a price. Amounts are in paise; GST
 // (18%) is added on top at checkout.
 //
-// Packages (plans) are managed in Team Connect (Creators → Plans: price, what each includes, new
-// plans, plans no longer sold). This file reads Team Connect's public catalogue (TEAMC_CATALOG_URL),
-// keeps it for a minute, and falls back to the last good copy, or to the plans below if Team Connect
-// has never answered, so checkout never stops. Single services are still priced here.
+// Packages (plans) and single services are managed in Team Connect (Digitag Clients → Plans: prices,
+// what each includes, new ones, ones no longer sold). This file reads Team Connect's public catalogue
+// (TEAMC_CATALOG_URL), keeps it for a minute, and falls back to the last good copy, or to the lists
+// below if Team Connect has never answered, so checkout never stops.
 
 const env = require('../../config/env');
 const logger = require('../../utils/logger');
@@ -22,7 +22,7 @@ const FALLBACK_PACKAGES = [
   { key: 'max', name: 'Digi Max', pricePaise: 49999_00, tagline: 'Create. Influence. Earn.' },
 ];
 
-// Starting prices. "CGI Advertisement" is custom-quoted, so it isn't sold here.
+// Used only until Team Connect's catalogue has been read once. Starting prices.
 const SERVICES = {
   'basic-reel-editing': { name: 'Basic Reel Editing', price: 599_00 },
   'advanced-reel-editing': { name: 'Advanced Reel Editing', price: 1499_00 },
@@ -36,7 +36,10 @@ const SERVICES = {
   'podcast-editing': { name: 'Podcast Editing', price: 4999_00 },
 };
 
-let cached = null; // { at, packages }
+const FALLBACK_SERVICES = Object.entries(SERVICES).map(([key, s]) => ({ key, name: s.name, pricePaise: s.price, quoteOnly: false }))
+  .concat([{ key: 'cgi-advertisement', name: 'CGI Advertisement', pricePaise: 0, quoteOnly: true }]);
+
+let cached = null; // { at, packages, services }
 
 /** A package from Team Connect, checked before it can set a price: key, name and a sane amount. */
 function validPackage(p) {
@@ -45,24 +48,37 @@ function validPackage(p) {
     && Number.isInteger(p.pricePaise) && p.pricePaise >= 100 && p.pricePaise <= 100_000_000;
 }
 
-/** Team Connect's plans (cached a minute); the last good copy, or the fallback, if it can't be read. */
-async function loadPackages(fetchImpl = fetch) {
-  if (cached && Date.now() - cached.at < CACHE_MS) return cached.packages;
+/** A single service: as a package, or quote-only (no online price). */
+function validService(s) {
+  return s && typeof s.key === 'string' && /^[a-z][a-z0-9-]{1,40}$/.test(s.key)
+    && typeof s.name === 'string' && s.name.trim().length >= 2
+    && (s.quoteOnly === true || (Number.isInteger(s.pricePaise) && s.pricePaise >= 100 && s.pricePaise <= 100_000_000));
+}
+
+const FALLBACK = { packages: FALLBACK_PACKAGES, services: FALLBACK_SERVICES };
+
+/** Team Connect's plans and services (cached a minute); the last good copy, or the fallback, if it can't be read. */
+async function loadCatalog(fetchImpl = fetch) {
+  if (cached && Date.now() - cached.at < CACHE_MS) return cached;
   const url = env.TEAM_CONNECT.catalogUrl;
-  if (!url) return cached ? cached.packages : FALLBACK_PACKAGES;
+  if (!url) return cached || FALLBACK;
   try {
     const res = await fetchImpl(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
     if (!res.ok) throw new Error(`Team Connect answered ${res.status}`);
     const body = await res.json();
     const packages = (Array.isArray(body.packages) ? body.packages : []).filter(validPackage);
     if (!packages.length) throw new Error('No valid packages in the catalogue');
-    cached = { at: Date.now(), packages };
+    // An older Team Connect sends no services: keep selling the ones we know.
+    const services = Array.isArray(body.services) ? body.services.filter(validService) : (cached ? cached.services : FALLBACK_SERVICES);
+    cached = { at: Date.now(), packages, services };
   } catch (err) {
     logger.warn('[web-store] Team Connect catalogue unavailable, using the last copy', { error: err.message });
     if (cached) cached.at = Date.now() - CACHE_MS + 10_000; // retry in 10 s, not on every request
   }
-  return cached ? cached.packages : FALLBACK_PACKAGES;
+  return cached || FALLBACK;
 }
+
+const loadPackages = async (fetchImpl) => (await loadCatalog(fetchImpl)).packages;
 
 function priced(itemType, itemKey, name, price, details) {
   const gstAmount = Math.round(price * GST_RATE);
@@ -84,23 +100,27 @@ async function quote(itemType, itemKey) {
     const p = (await loadPackages()).find((x) => x.key === itemKey);
     return p ? priced('PACKAGE', p.key, p.name, p.pricePaise) : null;
   }
-  if (itemType === 'SERVICE' && Object.prototype.hasOwnProperty.call(SERVICES, itemKey)) {
-    return priced('SERVICE', itemKey, SERVICES[itemKey].name, SERVICES[itemKey].price);
+  if (itemType === 'SERVICE') {
+    // Quote-only services (CGI…) aren't bought online.
+    const s = (await loadCatalog()).services.find((x) => x.key === itemKey && !x.quoteOnly);
+    return s ? priced('SERVICE', s.key, s.name, s.pricePaise) : null;
   }
   return null;
 }
 
 /** Everything sold, for the subscription page: packages carry what they include (`details`). */
 async function catalog() {
-  const packages = (await loadPackages()).map((p) => {
+  const c = await loadCatalog();
+  const packages = c.packages.map((p) => {
     const { key, name, pricePaise, ...details } = p;
     return priced('PACKAGE', key, name, pricePaise, details);
   });
-  const services = Object.keys(SERVICES).map((k) => priced('SERVICE', k, SERVICES[k].name, SERVICES[k].price));
+  // Quote-only services are listed (shown as "Custom") with no price.
+  const services = c.services.map((s) => priced('SERVICE', s.key, s.name, s.quoteOnly ? 0 : s.pricePaise, { quoteOnly: !!s.quoteOnly, sortOrder: s.sortOrder ?? 0 }));
   return { gstRate: GST_RATE, packageDays: PACKAGE_DAYS, packages, services };
 }
 
 /** For tests: forget the cached catalogue. */
 const resetCache = () => { cached = null; };
 
-module.exports = { GST_RATE, PACKAGE_DAYS, SERVICES, FALLBACK_PACKAGES, quote, catalog, loadPackages, resetCache };
+module.exports = { GST_RATE, PACKAGE_DAYS, SERVICES, FALLBACK_PACKAGES, FALLBACK_SERVICES, quote, catalog, loadCatalog, loadPackages, resetCache };
