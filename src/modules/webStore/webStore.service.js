@@ -43,7 +43,7 @@ async function customerDetails(userId) {
 }
 
 async function createOrder(user, body) {
-  const q = catalog.quote(body.itemType, body.itemKey);
+  const q = await catalog.quote(body.itemType, body.itemKey);
   if (!q) throw ApiError.badRequest('That item is not available');
   requireRazorpay();
 

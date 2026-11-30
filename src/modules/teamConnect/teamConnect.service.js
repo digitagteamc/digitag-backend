@@ -110,7 +110,7 @@ async function userForTeamConnect(id) {
   const u = await prisma.user.findUnique({
     where: { id },
     select: {
-      id: true, mobileNumber: true, countryCode: true,
+      id: true, role: true, mobileNumber: true, countryCode: true,
       creatorProfile: {
         select: {
           name: true, email: true, location: true, languages: true, categories: true,
@@ -127,6 +127,8 @@ async function userForTeamConnect(id) {
   const channel = (handle, followers) => (handle ? { handle, followers: followers ?? null } : undefined);
   return {
     id: u.id,
+    // Packages are for every Digitag user: CREATOR, FREELANCER, …
+    role: u.role,
     name: c.name || f.name || null,
     phone: `${u.countryCode || '+91'}${u.mobileNumber}`,
     email: c.email || f.email || null,

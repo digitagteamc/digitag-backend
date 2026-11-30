@@ -21,7 +21,7 @@ const orderLimiter = rateLimit({
 const router = Router();
 
 // GET /web-store/catalog — public prices incl. GST, for the checkout summary.
-router.get('/catalog', (_req, res) => success(res, { message: 'Fetched successfully', data: catalog.catalog() }));
+router.get('/catalog', asyncHandler(async (_req, res) => success(res, { message: 'Fetched successfully', data: await catalog.catalog() })));
 
 // POST /web-store/orders { itemType, itemKey, gstin?, businessName?, email? } → Razorpay order for Checkout
 router.post(
