@@ -7,6 +7,7 @@ const razorpay = require('../../config/razorpay');
 const env = require('../../config/env');
 const logger = require('../../utils/logger');
 const catalog = require('./webStore.catalog');
+const teamConnect = require('../teamConnect/teamConnect.service');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -92,7 +93,8 @@ async function createOrder(user, body) {
  * current package ends, so renewing early never loses days.
  */
 async function markPaid(purchase, paymentId) {
-  return prisma.$transaction(async (tx) => {
+  let firstTime = false;
+  const paid = await prisma.$transaction(async (tx) => {
     let periodStart = null;
     let periodEnd = null;
     if (purchase.itemType === 'PACKAGE') {
@@ -110,8 +112,12 @@ async function markPaid(purchase, paymentId) {
       data: { status: 'PAID', razorpayPaymentId: paymentId, paidAt: new Date(), periodStart, periodEnd },
     });
     if (count === 0) logger.info('[web-store] purchase already marked paid', { id: purchase.id });
+    firstTime = count === 1;
     return tx.webPurchase.findUnique({ where: { id: purchase.id } });
   });
+  // Once committed, tell Team Connect (in the background; it ignores repeats).
+  if (firstTime) teamConnect.notifyPurchasePaid(paid);
+  return paid;
 }
 
 /** Captures an authorized payment if the account doesn't auto-capture. */

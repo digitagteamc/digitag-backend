@@ -101,6 +101,16 @@ const env = {
   // works for anyone but app admins/testers. Flip to 'true' once approved.
   FACEBOOK_PAGES_ENABLED: optional('FACEBOOK_PAGES_ENABLED') === 'true',
 
+  // Team Connect (runs the work for website package / service buyers). Unset = off.
+  // TEAMC_WEBHOOK_URL gets each purchase.paid, signed with TEAMC_WEBHOOK_SECRET; Team Connect
+  // reads purchases back with TEAMC_SERVER_KEY. The secrets must match Team Connect's
+  // DIGITAG_WEBHOOK_SECRET and DIGITAG_SERVER_KEY.
+  TEAM_CONNECT: {
+    webhookUrl: optional('TEAMC_WEBHOOK_URL'),
+    webhookSecret: optional('TEAMC_WEBHOOK_SECRET'),
+    serverKey: optional('TEAMC_SERVER_KEY'),
+  },
+
   // Agora
   AGORA_APP_ID: optional('AGORA_APP_ID'),
   AGORA_APP_CERTIFICATE: optional('AGORA_APP_CERTIFICATE'),

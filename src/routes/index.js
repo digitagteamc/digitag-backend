@@ -27,6 +27,7 @@ const eventRegistrationRoutes = require('../modules/eventRegistrations/eventRegi
 const creatorOnboardingRoutes = require('../modules/creatorOnboarding/creatorOnboarding.route');
 const adSurveyRoutes = require('../modules/adSurvey/adSurvey.route');
 const webStoreRoutes = require('../modules/webStore/webStore.route');
+const teamConnectRoutes = require('../modules/teamConnect/teamConnect.route');
 const env = require('../config/env');
 const { optionalAuth } = require('../middlewares/authMiddleware');
 
@@ -74,5 +75,6 @@ router.use('/event-registrations', eventRegistrationRoutes);
 router.use('/creator-onboarding', creatorOnboardingRoutes);
 router.use('/ad-surveys', adSurveyRoutes);
 router.use('/web-store', webStoreRoutes);
+router.use('/integrations', teamConnectRoutes);
 
 module.exports = router;
