@@ -37,6 +37,12 @@ const webLogin = asyncHandler(async (req, res) => {
   return success(res, { message: MESSAGES.AUTH.LOGIN_SUCCESS, data: result });
 });
 
+const webSignup = asyncHandler(async (req, res) => {
+  const { idToken, role, name, email, companyName } = req.body;
+  const result = await authService.webSignupWithFirebase({ idToken, role, name, email, companyName, context: requestContext(req) });
+  return success(res, { message: result.created ? 'Account created' : MESSAGES.AUTH.LOGIN_SUCCESS, data: result });
+});
+
 const refreshToken = asyncHandler(async (req, res) => {
   const tokens = await authService.refreshTokens(req.body.refreshToken, requestContext(req));
   return success(res, { message: MESSAGES.AUTH.TOKEN_REFRESHED, data: { tokens } });
@@ -72,4 +78,4 @@ const selectProfile = asyncHandler(async (req, res) => {
   return success(res, { message: MESSAGES.AUTH.LOGIN_SUCCESS, data: result });
 });
 
-module.exports = { sendOtp, verifyOtp, verifyFirebase, webLogin, refreshToken, logout, me, switchRole, deleteAccount, getProfiles, selectProfile };
+module.exports = { sendOtp, verifyOtp, verifyFirebase, webLogin, webSignup, refreshToken, logout, me, switchRole, deleteAccount, getProfiles, selectProfile };

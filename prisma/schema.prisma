@@ -195,6 +195,7 @@ model User {
 
   subscription           Subscription?
   webPurchases           WebPurchase[]
+  webSignup              WebSignup?
   instagramVerifications InstagramVerification[]
   socialVerifications    SocialVerification[]
   emailVerifications     EmailVerification[]
@@ -1060,4 +1061,23 @@ model IntegrationToken {
   // Lease so only one PM2 cluster worker runs the job at a time.
   jobLeaseUntil   DateTime?
   updatedAt       DateTime  @updatedAt
+}
+
+// Someone who created their Digitag account on the website (checkout on
+// /subscription) instead of in the app. Only the account + role are created
+// there, deliberately NOT a Creator/Freelancer profile: the app treats a
+// profile with a name as complete and would skip its own signup steps. The
+// details typed on the website live here instead; when the person logs into
+// the app with the same number, it's the same account and the app asks them
+// to finish their profile. Brand and Agency (no app profiles yet) also keep
+// their name/company here.
+model WebSignup {
+  userId      String   @id
+  role        UserRole
+  name        String
+  email       String
+  companyName String?
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

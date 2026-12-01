@@ -32,9 +32,11 @@ async function customerDetails(userId) {
       countryCode: true,
       creatorProfile: { select: { name: true, email: true } },
       freelancerProfile: { select: { name: true, email: true } },
+      // Signed up on the website: no app profile yet, details live here.
+      webSignup: { select: { name: true, email: true } },
     },
   });
-  const profile = user?.creatorProfile || user?.freelancerProfile || {};
+  const profile = user?.creatorProfile || user?.freelancerProfile || user?.webSignup || {};
   return {
     name: profile.name || null,
     email: profile.email || null,
