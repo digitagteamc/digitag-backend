@@ -68,6 +68,7 @@ describe('home sections: /follows/top and /follows/cities', { skip }, () => {
   test('cities group free-text locations and give the viewer their own city', async () => {
     const guest = await service.listCities(null, { role: 'CREATOR' });
     assert.equal(guest.near, null);
+    assert.equal(guest.total, 3); // popular, star, quiet (the incomplete profile isn't listable)
     assert.deepEqual(guest.cities.map((c) => [c.city, c.count]), [['Hyderabad', 2], ['Mumbai', 1]]);
 
     const viewer = await service.listCities({ id: ids.fan1 }, { role: 'CREATOR' });

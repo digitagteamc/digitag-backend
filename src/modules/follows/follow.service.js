@@ -300,11 +300,15 @@ async function viewerCity(viewer) {
 async function listCities(viewer, { role = ROLES.CREATOR, limit = 12 } = {}) {
   const targetRole = LISTABLE_ROLES.includes(role) ? role : ROLES.CREATOR;
   const profileModel = targetRole === ROLES.FREELANCER ? prisma.freelancerProfile : prisma.creatorProfile;
-  const profiles = await profileModel.findMany({
-    where: { location: { not: null }, user: listableWhere(targetRole, null) },
-    select: { location: true, categoryId: true, categories: true },
-    take: 20000,
-  });
+  const [profiles, total] = await Promise.all([
+    profileModel.findMany({
+      where: { location: { not: null }, user: listableWhere(targetRole, null) },
+      select: { location: true, categoryId: true, categories: true },
+      take: 20000,
+    }),
+    // Everyone listable of this role, located or not (the home's "N creators" line).
+    prisma.user.count({ where: listableWhere(targetRole, null) }),
+  ]);
 
   const byCity = new Map();
   for (const p of profiles) {
@@ -323,7 +327,7 @@ async function listCities(viewer, { role = ROLES.CREATOR, limit = 12 } = {}) {
   const mine = await viewerCity(viewer);
   const near = mine ? (all.find((c) => c.city === mine) || { city: mine, count: 0, categoryCount: 0 }) : null;
   const take = Math.min(Math.max(Number(limit) || 12, 1), 30);
-  return { near, cities: all.filter((c) => c.city !== near?.city).slice(0, take) };
+  return { total, near, cities: all.filter((c) => c.city !== near?.city).slice(0, take) };
 }
 
 async function status(followerId, followingId) {
