@@ -109,7 +109,7 @@ async function listFollowers(userId, viewerId) {
   return rows.map((r) => shapeUser(r.follower));
 }
 
-async function listSuggestions(userId, { page, limit } = {}) {
+async function listSuggestions(userId, { page, limit, role, location, categorySlug } = {}) {
   // Was a flat take-only fetch with no page concept at all — every call
   // returned the exact same top-N recent signups, so a caller wanting more
   // had no way to actually get more, only a bigger single batch. Real
@@ -130,11 +130,24 @@ async function listSuggestions(userId, { page, limit } = {}) {
   const excludeIds = new Set([userId, ...following.map((f) => f.followingId)]);
 
   const where = {
-    role: { in: targetRoles },
+    // Optional filters the app's "browse people" screen sends (people-results):
+    // narrow to one of the viewer's target roles, a city, and/or a category.
+    role: { in: role && targetRoles.includes(role) ? [role] : targetRoles },
     status: 'ACTIVE',
     isProfileCompleted: true,
     id: { notIn: Array.from(excludeIds) },
   };
+  const profileFilters = [];
+  const city = typeof location === 'string' ? location.trim() : '';
+  if (city) profileFilters.push({ location: { contains: city, mode: 'insensitive' } });
+  if (categorySlug) {
+    const category = await categoryService.getCategoryBySlug(categorySlug);
+    profileFilters.push({ OR: [{ categoryId: category.id }, { categories: { has: category.id } }] });
+  }
+  if (profileFilters.length) {
+    const match = { AND: profileFilters };
+    where.OR = [{ creatorProfile: match }, { freelancerProfile: match }];
+  }
 
   const [total, candidates] = await Promise.all([
     prisma.user.count({ where }),

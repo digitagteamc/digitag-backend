@@ -76,4 +76,14 @@ describe('home sections: /follows/top and /follows/cities', { skip }, () => {
     assert.equal(fromMumbai.near.city, 'Mumbai');
     assert.deepEqual(fromMumbai.cities.map((c) => c.city), ['Hyderabad']);
   });
+
+  test('suggestions honour the location filter a city card sends', async () => {
+    // A viewer who follows nobody (fan1/fan2 already follow some creators, and
+    // suggestions leave out people you follow).
+    await makeUser('browser', { role: 'FREELANCER', location: 'Chennai' });
+    const all = await service.listSuggestions(ids.browser, {});
+    assert.equal(all.data.length, 3);
+    const hyd = await service.listSuggestions(ids.browser, { location: 'Hyderabad', role: 'CREATOR' });
+    assert.deepEqual(hyd.data.map((u) => u.name).sort(), ['popular', 'star']);
+  });
 });
