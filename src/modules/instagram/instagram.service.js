@@ -1,7 +1,9 @@
+/* global Buffer */
 const crypto = require('crypto');
 const { prisma } = require('../../config/db');
 const { ApiError } = require('../../utils/apiResponse');
 const env = require('../../config/env');
+const instagramToken = require('../../services/instagram/instagramToken.service');
 
 const EXPIRY_MINUTES = 10;
 
@@ -37,14 +39,26 @@ function verifyWebhookSignature(rawBody, signatureHeader) {
 }
 
 async function fetchSenderProfile(igScopedId) {
-  const token = env.INSTAGRAM_ACCESS_TOKEN;
-  if (!token) return null;
+  // Self-renewing token (see services/instagram/instagramToken.service.js).
+  const token = await instagramToken.getAccessToken();
+  if (!token) {
+    await instagramToken.reportFailure('INSTAGRAM_ACCESS_TOKEN is not set');
+    return null;
+  }
   try {
     // IGSID lookup: returns name, username, profile_pic (not followers_count)
     const url = `https://graph.instagram.com/v21.0/${igScopedId}?fields=id,name,username,profile_pic&access_token=${token}`;
     const res = await fetch(url);
     const data = await res.json();
-    if (data.error) return null;
+    if (data.error) {
+      // A dead token used to look exactly like "the wrong account sent the
+      // code". Say what it really is and alert the team right away.
+      if (instagramToken.isAuthError(data.error)) {
+        console.error(`[Instagram] Access token not working (${data.error.message}) — cannot identify sender; alerting admins`);
+        await instagramToken.reportFailure(data.error.message);
+      }
+      return null;
+    }
     return data;
   } catch {
     return null;

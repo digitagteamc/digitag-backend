@@ -176,4 +176,9 @@ router.get('/web-purchases', validateRequest({ query: webStoreSchemas.adminListQ
 // GET /admin/web-purchases/export.csv — Super Admin only (customer PII + revenue)
 router.get('/web-purchases/export.csv', requireSuperAdmin, validateRequest({ query: webStoreSchemas.adminExportQuery }), controller.exportWebPurchasesCsv);
 
+// System health (admin panel warning banner)
+// GET /admin/system-health · POST /admin/system-health/instagram/check
+router.get('/system-health', controller.getSystemHealth);
+router.post('/system-health/instagram/check', controller.checkInstagramToken);
+
 module.exports = router;
