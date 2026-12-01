@@ -7,6 +7,7 @@ const uploadService = require('../uploads/upload.service');
 const creatorOnboardingService = require('../creatorOnboarding/creatorOnboarding.service');
 const adSurveyService = require('../adSurvey/adSurvey.service');
 const webStoreService = require('../webStore/webStore.service');
+const instagramToken = require('../../services/instagram/instagramToken.service');
 
 // ─── Auth ─────────────────────────────────────────────────────────────────────
 
@@ -333,6 +334,22 @@ const exportWebPurchasesCsv = asyncHandler(async (req, res) => {
   res.send(csv);
 });
 
+// ─── System health ──────────────────────────────────────────────────────────
+
+// Shown as a warning banner across the admin panel when something the app
+// depends on is broken (today: the Instagram verification token).
+const getSystemHealth = asyncHandler(async (_req, res) => {
+  const instagram = await instagramToken.getStatus();
+  return success(res, { message: MESSAGES.GENERIC.FETCHED, data: { instagram } });
+});
+
+// "Check again" after replacing the token in .env and restarting.
+const checkInstagramToken = asyncHandler(async (_req, res) => {
+  await instagramToken.checkHealth();
+  const instagram = await instagramToken.getStatus();
+  return success(res, { message: MESSAGES.GENERIC.FETCHED, data: { instagram } });
+});
+
 module.exports = {
   login,
   verifyTwoFactorLogin,
@@ -390,4 +407,6 @@ module.exports = {
   exportAdSurveyCsv,
   getWebPurchases,
   exportWebPurchasesCsv,
+  getSystemHealth,
+  checkInstagramToken,
 };

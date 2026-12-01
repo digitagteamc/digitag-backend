@@ -1039,3 +1039,25 @@ enum WebPurchaseStatus {
   PAID
   FAILED
 }
+
+// Third-party access tokens the backend keeps alive by itself. Today: the
+// @digitagapp Instagram token used to read who sent a verification DM. It
+// expires after ~60 days and dies at once if the account's password changes,
+// so a job renews it weekly and checks it every 6 hours (jobs/instagramTokenKeeper.js).
+// A new token pasted into .env always wins: envFingerprint is the hash of the
+// .env value this row was last seeded from.
+model IntegrationToken {
+  key             String    @id
+  token           String
+  envFingerprint  String?
+  expiresAt       DateTime?
+  refreshedAt     DateTime?
+  checkedAt       DateTime?
+  healthy         Boolean   @default(true)
+  lastError       String?
+  accountUsername String?
+  alertedAt       DateTime?
+  // Lease so only one PM2 cluster worker runs the job at a time.
+  jobLeaseUntil   DateTime?
+  updatedAt       DateTime  @updatedAt
+}

@@ -159,6 +159,9 @@ const env = {
   EMAIL_PROVIDER: optional('EMAIL_PROVIDER', 'mock'),
   EMAIL_FROM: optional('EMAIL_FROM', 'DigiTag <verify@thedigitag.ai>'),
   RESEND_API_KEY: optional('RESEND_API_KEY'),
+  // Comma-separated addresses that get operational alerts (e.g. the Instagram
+  // verification token stopped working). Empty = alerts go to logs + Sentry only.
+  ALERT_EMAILS: optional('ALERT_EMAILS', ''),
   EMAIL_OTP_LENGTH: toInt(process.env.EMAIL_OTP_LENGTH, 6),
   EMAIL_OTP_EXPIRY_MINUTES: toInt(process.env.EMAIL_OTP_EXPIRY_MINUTES, 10),
   EMAIL_OTP_MAX_ATTEMPTS: toInt(process.env.EMAIL_OTP_MAX_ATTEMPTS, 5),
