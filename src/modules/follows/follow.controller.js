@@ -50,4 +50,14 @@ const byCategory = asyncHandler(async (req, res) => {
   return success(res, { message: 'Fetched successfully', data, meta });
 });
 
-module.exports = { follow, unfollow, status, following, followers, suggestions, byCategory, userFollowing, userFollowers };
+const top = asyncHandler(async (req, res) => {
+  const data = await service.listTop(req.user, req.query);
+  return success(res, { message: 'Fetched successfully', data });
+});
+
+const cities = asyncHandler(async (req, res) => {
+  const data = await service.listCities(req.user, req.query);
+  return success(res, { message: 'Fetched successfully', data });
+});
+
+module.exports = { follow, unfollow, status, following, followers, suggestions, byCategory, top, cities, userFollowing, userFollowers };

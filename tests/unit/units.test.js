@@ -132,3 +132,17 @@ describe('error handler', () => {
     assert.equal(run(thrown).statusCode, 503);
   });
 });
+
+describe('cityOf (Creators by location)', () => {
+  const { cityOf } = require('../../src/modules/follows/follow.service');
+  test('takes the city before the first comma, trimmed and title-cased', () => {
+    assert.equal(cityOf('Hyderabad, Telangana'), 'Hyderabad');
+    assert.equal(cityOf('  hyderabad  '), 'Hyderabad');
+    assert.equal(cityOf('new   delhi, India'), 'New Delhi');
+  });
+  test('returns null for empty locations', () => {
+    assert.equal(cityOf(''), null);
+    assert.equal(cityOf(null), null);
+    assert.equal(cityOf(' , Telangana'), null);
+  });
+});

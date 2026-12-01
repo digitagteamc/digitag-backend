@@ -26,6 +26,20 @@ router.get('/suggestions', authenticate, validateRequest({ query: limitQuery }),
 // discovery, not an account feature.
 router.get('/by-category', optionalAuth, validateRequest({ query: byCategoryQuery }), controller.byCategory);
 
+// Home sections (Top / Star Creators, Creators by location). Guest-browsable
+// like /by-category: public profile cards and aggregate counts only.
+const topQuery = Joi.object({
+  role: Joi.string().valid('CREATOR', 'FREELANCER').optional(),
+  featured: Joi.boolean().optional(),
+  limit: Joi.number().integer().min(1).max(30).optional(),
+}).unknown(true);
+const citiesQuery = Joi.object({
+  role: Joi.string().valid('CREATOR', 'FREELANCER').optional(),
+  limit: Joi.number().integer().min(1).max(30).optional(),
+}).unknown(true);
+router.get('/top', optionalAuth, validateRequest({ query: topQuery }), controller.top);
+router.get('/cities', optionalAuth, validateRequest({ query: citiesQuery }), controller.cities);
+
 router.get('/:userId/status', authenticate, validateRequest({ params: userIdParam }), controller.status);
 router.get('/:userId/following', authenticate, validateRequest({ params: userIdParam }), controller.userFollowing);
 router.get('/:userId/followers', authenticate, validateRequest({ params: userIdParam }), controller.userFollowers);

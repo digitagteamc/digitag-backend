@@ -212,6 +212,107 @@ async function listByCategory(user, { categorySlug, page, limit } = {}) {
   };
 }
 
+// ── Home sections (Top Creators, Star Creators, Creators by location) ──────
+
+const LISTABLE_ROLES = [ROLES.CREATOR, ROLES.FREELANCER];
+
+function listableWhere(role, viewer) {
+  return {
+    role,
+    status: 'ACTIVE',
+    isProfileCompleted: true,
+    ...(viewer ? { id: { not: viewer.id } } : {}),
+  };
+}
+
+/**
+ * Most-followed users of one role. `featured` puts premium / verified users
+ * first (Star Creators) and still fills the list with the most-followed rest,
+ * so the section is never empty just because few accounts are premium yet.
+ */
+async function listTop(viewer, { role = ROLES.CREATOR, featured = false, limit = 12 } = {}) {
+  const targetRole = LISTABLE_ROLES.includes(role) ? role : ROLES.CREATOR;
+  const take = Math.min(Math.max(Number(limit) || 12, 1), 30);
+  const isFeatured = featured === true || featured === 'true';
+  const orderBy = [
+    ...(isFeatured ? [{ isPremium: 'desc' }, { isVerified: 'desc' }] : []),
+    { followers: { _count: 'desc' } },
+    { createdAt: 'desc' },
+  ];
+  const rows = await prisma.user.findMany({
+    where: listableWhere(targetRole, viewer),
+    orderBy,
+    take,
+    select: {
+      ...userInclude.select,
+      isVerified: true,
+      _count: { select: { followers: true, posts: true } },
+    },
+  });
+  const categoryMap = await categoryService.resolveCategoryMap(
+    rows.flatMap((u) => (u.creatorProfile || u.freelancerProfile)?.categories || []),
+  );
+  return rows.map((u) => ({
+    ...shapeUser(u, categoryMap),
+    isVerified: Boolean(u.isVerified),
+    followerCount: u._count.followers,
+    postCount: u._count.posts,
+  }));
+}
+
+/** "Hyderabad, Telangana" / " hyderabad " → "Hyderabad". */
+function cityOf(location) {
+  const first = String(location || '').split(',')[0].replace(/\s+/g, ' ').trim();
+  if (!first) return null;
+  return first.toLowerCase().replace(/\b\p{L}/gu, (c) => c.toUpperCase());
+}
+
+async function viewerCity(viewer) {
+  if (!viewer) return null;
+  const u = await prisma.user.findUnique({
+    where: { id: viewer.id },
+    select: {
+      creatorProfile: { select: { location: true } },
+      freelancerProfile: { select: { location: true } },
+      brandProfile: { select: { city: true } },
+    },
+  });
+  return cityOf(u?.brandProfile?.city || u?.creatorProfile?.location || u?.freelancerProfile?.location);
+}
+
+/**
+ * How many listable users of a role are in each city (parsed from the
+ * free-text profile location), plus the viewer's own city as `near`.
+ */
+async function listCities(viewer, { role = ROLES.CREATOR, limit = 12 } = {}) {
+  const targetRole = LISTABLE_ROLES.includes(role) ? role : ROLES.CREATOR;
+  const profileModel = targetRole === ROLES.FREELANCER ? prisma.freelancerProfile : prisma.creatorProfile;
+  const profiles = await profileModel.findMany({
+    where: { location: { not: null }, user: listableWhere(targetRole, null) },
+    select: { location: true, categoryId: true, categories: true },
+    take: 20000,
+  });
+
+  const byCity = new Map();
+  for (const p of profiles) {
+    const city = cityOf(p.location);
+    if (!city) continue;
+    const entry = byCity.get(city) || { city, count: 0, categories: new Set() };
+    entry.count += 1;
+    if (p.categoryId) entry.categories.add(p.categoryId);
+    for (const c of p.categories || []) entry.categories.add(c);
+    byCity.set(city, entry);
+  }
+  const all = [...byCity.values()]
+    .map(({ city, count, categories }) => ({ city, count, categoryCount: categories.size }))
+    .sort((a, b) => b.count - a.count || a.city.localeCompare(b.city));
+
+  const mine = await viewerCity(viewer);
+  const near = mine ? (all.find((c) => c.city === mine) || { city: mine, count: 0, categoryCount: 0 }) : null;
+  const take = Math.min(Math.max(Number(limit) || 12, 1), 30);
+  return { near, cities: all.filter((c) => c.city !== near?.city).slice(0, take) };
+}
+
 async function status(followerId, followingId) {
   const row = await prisma.follow.findUnique({
     where: { followerId_followingId: { followerId, followingId } },
@@ -226,5 +327,8 @@ module.exports = {
   listFollowers,
   listSuggestions,
   listByCategory,
+  listTop,
+  listCities,
+  cityOf,
   status,
 };
