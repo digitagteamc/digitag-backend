@@ -315,13 +315,13 @@ async function verifyFirebaseToken({ idToken, role, categoryId, context = {} }) 
     };
 }
 
-/**
- * Website sign-in (e.g. buying a package on /subscription): same Firebase
- * phone verification as the app, but only for numbers that already have a
- * Digitag account. Unlike verifyFirebaseToken it never creates an account or
- * profile, so the website can't leave half-finished signups behind.
- */
-async function webLoginWithFirebase({ idToken, context = {} }) {
+// ─── Website (checkout) sign-in and sign-up ─────────────────────────────────
+
+const WEB_ROLES = [ROLES.CREATOR, ROLES.FREELANCER, ROLES.BRAND, ROLES.AGENCY];
+const webInclude = { creatorProfile: true, freelancerProfile: true, webSignup: true };
+
+/** Verified phone number (without +91) from a Firebase phone-auth ID token. */
+async function phoneFromFirebase(idToken) {
     if (!admin.apps.length) {
         throw ApiError.internal('Firebase Admin is not configured');
     }
@@ -333,35 +333,89 @@ async function webLoginWithFirebase({ idToken, context = {} }) {
     }
     const phone = decodedToken.phone_number;
     if (!phone) throw ApiError.badRequest('Firebase token does not contain a phone number');
-    const number = phone.startsWith('+91') ? phone.slice(3) : phone;
+    return phone.startsWith('+91') ? phone.slice(3) : phone;
+}
 
+/** Live (non-deleted) users for a number; refuses suspended accounts. */
+async function liveWebUsers(number) {
     const account = await prisma.account.findUnique({
         where: { mobileNumber: number },
-        include: { users: { include: { creatorProfile: true, freelancerProfile: true } } },
+        include: { users: { include: webInclude } },
     });
     const candidates = account
         ? account.users
-        : await prisma.user.findMany({
-            where: { mobileNumber: number },
-            include: { creatorProfile: true, freelancerProfile: true },
-        });
+        : await prisma.user.findMany({ where: { mobileNumber: number }, include: webInclude });
     if (candidates.some((u) => u.status === 'SUSPENDED')) {
         throw ApiError.forbidden(MESSAGES.AUTH.ACCOUNT_SUSPENDED, { code: 'ACCOUNT_SUSPENDED' });
     }
-    const live = candidates.filter((u) => u.status !== 'DELETED');
-    if (!live.length) {
-        throw ApiError.badRequest('No Digitag account for this number yet. Download the app to sign up first.', { code: 'NO_ACCOUNT' });
-    }
-    // Packages are for creators, so prefer the creator profile when there is one.
-    const user = live.find((u) => u.role === ROLES.CREATOR) || live[0];
-    await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+    return candidates.filter((u) => u.status !== 'DELETED');
+}
 
+async function webSession(user, context) {
+    await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     const { accessToken, refreshToken } = await tokenService.issueTokens(user, context);
-    const profile = user.creatorProfile || user.freelancerProfile;
+    const profile = user.creatorProfile || user.freelancerProfile || user.webSignup;
     return {
         user: { id: user.id, role: user.role, mobileNumber: user.mobileNumber, name: profile?.name || null, email: profile?.email || null },
         tokens: { accessToken, refreshToken },
     };
+}
+
+/**
+ * Website sign-in (buying on /subscription): same Firebase phone verification
+ * as the app, for numbers that already have a Digitag account. Never creates
+ * one — a new number gets NO_ACCOUNT and the website shows its sign-up step.
+ */
+async function webLoginWithFirebase({ idToken, context = {} }) {
+    const number = await phoneFromFirebase(idToken);
+    const live = await liveWebUsers(number);
+    if (!live.length) {
+        throw ApiError.badRequest('No Digitag account for this number yet.', { code: 'NO_ACCOUNT' });
+    }
+    // Packages are for creators, so prefer the creator profile when there is one.
+    const user = live.find((u) => u.role === ROLES.CREATOR) || live[0];
+    return webSession(user, context);
+}
+
+/**
+ * Website sign-up at checkout: creates the Digitag account (Account + User
+ * with the chosen role) for a number Firebase has just verified, so the same
+ * number logs straight into the app later. Deliberately no Creator/Freelancer
+ * profile: the app treats a profile with a name as complete and would skip
+ * its own signup steps. The typed details go to WebSignup instead. If the
+ * number already has an account (signed up in the app meanwhile), this just
+ * logs in.
+ */
+async function webSignupWithFirebase({ idToken, role, name, email, companyName, context = {} }) {
+    if (!WEB_ROLES.includes(role)) throw ApiError.badRequest('Choose Creator, Freelancer, Brand or Agency');
+    const number = await phoneFromFirebase(idToken);
+
+    const live = await liveWebUsers(number);
+    if (live.length) {
+        const user = live.find((u) => u.role === role) || live.find((u) => u.role === ROLES.CREATOR) || live[0];
+        return { ...(await webSession(user, context)), created: false };
+    }
+
+    const account = await prisma.account.upsert({
+        where: { mobileNumber: number },
+        create: { mobileNumber: number, countryCode: '+91' },
+        update: {},
+    });
+    const { user: created } = await findOrCreateRoleUser(account.id, role, {
+        mobileNumber: number,
+        countryCode: '+91',
+        isVerified: true,
+        lastLoginAt: new Date(),
+    });
+    const details = { name: name.trim(), email: email.trim().toLowerCase(), companyName: companyName?.trim() || null };
+    await prisma.webSignup.upsert({
+        where: { userId: created.id },
+        create: { userId: created.id, role, ...details },
+        update: details,
+    });
+    const user = await prisma.user.findUnique({ where: { id: created.id }, include: webInclude });
+    logger.info('[web-signup] account created on website', { userId: user.id, role });
+    return { ...(await webSession(user, context)), created: true };
 }
 
 async function refreshTokens(refreshToken, context = {}) {
@@ -646,4 +700,4 @@ function sanitizeUser(user) {
     return { id, mobileNumber, countryCode, role, categoryId, isVerified, isProfileCompleted, isPremium, status, createdAt, creatorProfile, freelancerProfile };
 }
 
-module.exports = { initiateOtp, completeOtp, verifyFirebaseToken, webLoginWithFirebase, refreshTokens, logout, getMe, switchRole, deleteAccount, getProfiles, selectProfile };
+module.exports = { initiateOtp, completeOtp, verifyFirebaseToken, webLoginWithFirebase, webSignupWithFirebase, refreshTokens, logout, getMe, switchRole, deleteAccount, getProfiles, selectProfile };

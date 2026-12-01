@@ -39,8 +39,20 @@ const webLoginSchema = Joi.object({
   idToken: Joi.string().max(5000).required(),
 });
 
+const webSignupSchema = Joi.object({
+  idToken: Joi.string().max(5000).required(),
+  role: Joi.string().valid('CREATOR', 'FREELANCER', 'BRAND', 'AGENCY').required(),
+  name: Joi.string().trim().min(2).max(100).required(),
+  email: Joi.string().trim().email({ tlds: { allow: false } }).max(150).required(),
+  companyName: Joi.when('role', {
+    is: Joi.valid('BRAND', 'AGENCY'),
+    then: Joi.string().trim().min(2).max(150).required(),
+    otherwise: Joi.string().trim().max(150).allow('', null).optional(),
+  }),
+});
+
 const selectProfileSchema = Joi.object({
   profileId: uuid.required(),
 });
 
-module.exports = { webLoginSchema, sendOtpSchema, verifyOtpSchema, verifyFirebaseSchema, refreshTokenSchema, logoutSchema, switchRoleSchema, selectProfileSchema };
+module.exports = { webLoginSchema, webSignupSchema, sendOtpSchema, verifyOtpSchema, verifyFirebaseSchema, refreshTokenSchema, logoutSchema, switchRoleSchema, selectProfileSchema };

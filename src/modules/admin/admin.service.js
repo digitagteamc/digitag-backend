@@ -46,6 +46,9 @@ function userBaseInclude() {
     // Admin-only internal tag (location+language+role+random) — never
     // returned by any user-facing endpoint, only here.
     userTags: { select: { role: true, tag: true } },
+    // Signed up on the website checkout: name/email/company live here until
+    // they finish their profile in the app.
+    webSignup: { select: { name: true, email: true, companyName: true } },
     creatorProfile: {
       select: {
         name: true, email: true, profilePicture: true, location: true,
@@ -93,10 +96,12 @@ function shapeUser(user) {
   const rawNumber = user.mobileNumber.startsWith('deleted:')
     ? user.mobileNumber.split(':').slice(2).join(':')
     : user.mobileNumber;
+  const web = user.webSignup;
   return {
     id: user.id,
-    name: profile?.name || null,
-    email: profile?.email || null,
+    name: profile?.name || (web ? (web.companyName ? `${web.name} (${web.companyName})` : web.name) : null),
+    email: profile?.email || web?.email || null,
+    signedUpOnWebsite: Boolean(web),
     phone: `${user.countryCode}${rawNumber}`,
     role: user.role.toLowerCase(),
     status: user.status === 'ACTIVE' ? 'active' : user.status === 'DELETED' ? 'deleted' : 'suspended',
