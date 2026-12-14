@@ -32,6 +32,7 @@ const adRequestRoutes = require('../modules/ad-requests/adRequest.route');
 const crmRoutes = require('../modules/crm/crm.route');
 const brandAdminRoutes = require('../modules/brand-admin/brandAdmin.route');
 const celebrityApplicationRoutes = require('../modules/celebrity-applications/celebrityApplication.route');
+const celebrityRoutes = require('../modules/celebrities/celebrity.route');
 const env = require('../config/env');
 const { prisma } = require('../config/db');
 const cache = require('../services/cache/cache.service');
@@ -85,6 +86,7 @@ router.use('/auth', authRoutes);
 // request that reaches it; this one authenticates per route.
 router.use('/admin', brandAdminRoutes);
 router.use('/admin', celebrityApplicationRoutes.adminRouter);
+router.use('/admin', celebrityRoutes.adminRouter);
 router.use('/admin', adminRoutes);
 router.use('/categories', categoryRoutes);
 router.use('/users', userRoutes);
@@ -114,6 +116,7 @@ router.use('/channels', channelRoutes);
 router.use('/ad-requests', adRequestRoutes);
 router.use('/crm', crmRoutes);
 router.use('/celebrity-applications', celebrityApplicationRoutes.publicRouter);
+router.use('/celebrities', celebrityRoutes.router);
 router.use(brandCatalogRoutes);
 
 module.exports = router;

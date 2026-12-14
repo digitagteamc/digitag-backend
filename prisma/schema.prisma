@@ -235,6 +235,8 @@ model User {
 
   subscription           Subscription?
   instagramVerifications InstagramVerification[]
+  celebrityFollows       CelebrityFollow[]
+  celebrityRequests      CelebrityRequest[]
   socialVerifications    SocialVerification[]
   emailVerifications     EmailVerification[]
   callerCalls            Call[]                  @relation("CallCaller")
@@ -1109,12 +1111,69 @@ model Celebrity {
 
   // Shown on the mobile profile. Set from the application on approval.
   instagramHandle    String?
-  instagramFollowers Int     @default(0)
+  instagramFollowers Int      @default(0)
   youtubeUrl         String?
-  youtubeSubscribers Int     @default(0)
+  youtubeSubscribers Int      @default(0)
   brandIntegrations  String[] @default([])
 
+  follows  CelebrityFollow[]
+  requests CelebrityRequest[]
+
   @@index([isActive, followerCount])
+}
+
+// App users following a celebrity. Separate from Celebrity.followerCount, which
+// is their social-media audience entered by the team.
+model CelebrityFollow {
+  id          String   @id @default(uuid())
+  userId      String
+  celebrityId String
+  createdAt   DateTime @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  celebrity Celebrity @relation(fields: [celebrityId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, celebrityId])
+  @@index([celebrityId])
+}
+
+enum CelebrityRequestKind {
+  COLLAB
+  MESSAGE
+}
+
+enum CelebrityRequestStatus {
+  PENDING // waiting for the Digitag team
+  CONTACTED // team is talking to the celebrity
+  ACCEPTED
+  DECLINED
+  CANCELLED // withdrawn by the user
+}
+
+// Message / collaboration request to a celebrity. Celebrities aren't app
+// accounts, so the Digitag team handles these from the admin panel and the
+// requester is notified on every status change.
+model CelebrityRequest {
+  id           String                 @id @default(uuid())
+  userId       String
+  celebrityId  String
+  kind         CelebrityRequestKind   @default(COLLAB)
+  status       CelebrityRequestStatus @default(PENDING)
+  message      String
+  campaignName String?
+  budget       Decimal?               @db.Decimal(14, 2)
+  // Shown to the requester (e.g. next steps, reason for declining).
+  adminNote    String?
+  respondedAt  DateTime?
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  celebrity Celebrity @relation(fields: [celebrityId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([celebrityId, status, createdAt])
+  @@index([status, createdAt])
 }
 
 // One rate-card line on a channel's catalog.
