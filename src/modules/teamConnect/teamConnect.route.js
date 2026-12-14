@@ -23,6 +23,12 @@ router.get('/purchases', asyncHandler(async (req, res) => {
   res.json(await service.purchasesSince(req.query.since));
 }));
 
+// GET /integrations/users?q=<name, phone or email> → { items: [{ id, role, name, phone, email, city }] } (max 20)
+router.get('/users', asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ items: await service.searchUsersForTeamConnect(req.query.q) });
+}));
+
 // GET /integrations/users/:id → name, phone, email, city, languages, channels
 router.get('/users/:id', asyncHandler(async (req, res) => {
   const user = await service.userForTeamConnect(req.params.id);
