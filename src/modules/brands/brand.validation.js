@@ -64,7 +64,10 @@ const listQuery = pagination.keys({
   search: Joi.string().trim().max(120).optional(),
 });
 
+const analyticsQuery = Joi.object({ days: Joi.number().valid(7, 30).optional() }).unknown(true);
+
 module.exports = {
+  analyticsQuery,
   createBrandProfileSchema,
   updateBrandProfileSchema,
   requirementsQuery,

@@ -403,7 +403,121 @@ async function getDashboard(user) {
   };
 }
 
+// -------------------------
+// Analytics (Brand Analytics screen + profile stats)
+// -------------------------
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Midnight (server time) `n` days ago. */
+function daysAgo(n) {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return new Date(d.getTime() - n * DAY_MS);
+}
+
+/** Bucket rows' dates into the last `days` calendar days, oldest first. */
+function perDay(dates, days) {
+  const start = daysAgo(days - 1);
+  const buckets = Array.from({ length: days }, (_, i) => ({ date: new Date(start.getTime() + i * DAY_MS), count: 0 }));
+  for (const d of dates) {
+    const i = Math.floor((new Date(d).getTime() - start.getTime()) / DAY_MS);
+    if (i >= 0 && i < days) buckets[i].count += 1;
+  }
+  return buckets.map((b) => ({ date: b.date.toISOString().slice(0, 10), count: b.count }));
+}
+
+/**
+ * Everything the brand's analytics and profile stats show, from real rows:
+ * campaigns (brand requirement posts), the responses creators/freelancers sent
+ * to them, followers, profile views, channel ad requests and celebrity
+ * requests. `days` (7 or 30) sets the trend window.
+ */
+async function getAnalytics(user, { days = 7 } = {}) {
+  const window = Number(days) === 30 ? 30 : 7;
+  const since = daysAgo(window - 1);
+  const prevSince = daysAgo(window * 2 - 1);
+  const onMyPosts = { receiverId: user.id, post: { userId: user.id } };
+
+  const [
+    postsByStatus, viewsAgg, responsesByStatus, responsesByRole, partnered,
+    followers, newFollowers, profileViews, recentViews, recentResponses, prevResponses,
+    adRequestsByStatus, celebrityByStatus, topPosts,
+  ] = await Promise.all([
+    prisma.post.groupBy({ by: ['status'], where: { userId: user.id, isActive: true }, _count: { _all: true } }),
+    prisma.post.aggregate({ where: { userId: user.id, isActive: true }, _sum: { viewCount: true } }),
+    prisma.collaboration.groupBy({ by: ['status'], where: onMyPosts, _count: { _all: true } }),
+    prisma.user.groupBy({
+      by: ['role'],
+      where: { sentCollabs: { some: onMyPosts } },
+      _count: { _all: true },
+    }),
+    prisma.collaboration.findMany({
+      where: { ...onMyPosts, status: { in: ['ACCEPTED', 'COMPLETED'] } },
+      distinct: ['senderId'],
+      select: { senderId: true },
+    }),
+    prisma.follow.count({ where: { followingId: user.id } }),
+    prisma.follow.count({ where: { followingId: user.id, createdAt: { gte: since } } }),
+    prisma.profileView.count({ where: { viewedId: user.id } }),
+    prisma.profileView.findMany({ where: { viewedId: user.id, viewedAt: { gte: since } }, select: { viewedAt: true } }),
+    prisma.collaboration.findMany({ where: { ...onMyPosts, createdAt: { gte: since } }, select: { createdAt: true } }),
+    prisma.collaboration.count({ where: { ...onMyPosts, createdAt: { gte: prevSince, lt: since } } }),
+    prisma.adRequest.groupBy({ by: ['status'], where: { brandUserId: user.id }, _count: { _all: true } }),
+    prisma.celebrityRequest.groupBy({ by: ['status'], where: { userId: user.id }, _count: { _all: true } }),
+    prisma.post.findMany({
+      where: { userId: user.id, isActive: true },
+      orderBy: [{ viewCount: 'desc' }, { createdAt: 'desc' }],
+      take: 5,
+      select: { id: true, title: true, status: true, viewCount: true, createdAt: true, _count: { select: { collaborations: true } } },
+    }),
+  ]);
+
+  const toMap = (rows) => Object.fromEntries(rows.map((r) => [r.status, r._count._all]));
+  const sum = (m) => Object.values(m).reduce((a, b) => a + b, 0);
+  const campaigns = toMap(postsByStatus);
+  const responses = toMap(responsesByStatus);
+  const totalResponses = sum(responses);
+  const accepted = (responses.ACCEPTED || 0) + (responses.COMPLETED || 0);
+  const totalViews = viewsAgg._sum.viewCount || 0;
+
+  return {
+    window,
+    campaigns: { total: sum(campaigns), active: campaigns.OPEN || 0, completed: campaigns.COMPLETED || 0, closed: campaigns.CLOSED || 0 },
+    campaignViews: totalViews,
+    responses: {
+      total: totalResponses,
+      byStatus: responses,
+      accepted,
+      // Share of campaign views that turned into a response, and of responses the brand accepted.
+      responseRate: totalViews ? Math.round((totalResponses / totalViews) * 1000) / 10 : 0,
+      acceptRate: totalResponses ? Math.round((accepted / totalResponses) * 1000) / 10 : 0,
+      inWindow: recentResponses.length,
+      previousWindow: prevResponses,
+      byRole: Object.fromEntries(responsesByRole.map((r) => [r.role, r._count._all])),
+    },
+    creatorsPartnered: partnered.length,
+    followers: { total: followers, newInWindow: newFollowers },
+    profileViews: { total: profileViews, inWindow: recentViews.length },
+    adRequests: toMap(adRequestsByStatus),
+    celebrityRequests: toMap(celebrityByStatus),
+    daily: {
+      responses: perDay(recentResponses.map((r) => r.createdAt), window),
+      profileViews: perDay(recentViews.map((r) => r.viewedAt), window),
+    },
+    topCampaigns: topPosts.map((p) => ({
+      id: p.id,
+      title: p.title,
+      status: p.status === 'OPEN' ? 'ACTIVE' : p.status,
+      viewCount: p.viewCount,
+      responses: p._count.collaborations,
+      createdAt: p.createdAt,
+    })),
+  };
+}
+
 module.exports = {
+  getAnalytics,
   assertApprovedBrand,
   createProfile,
   updateProfile,

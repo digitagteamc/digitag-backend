@@ -55,9 +55,14 @@ const top = asyncHandler(async (req, res) => {
   return success(res, { message: 'Fetched successfully', data });
 });
 
+const similar = asyncHandler(async (req, res) => {
+  const data = await service.listSimilar(req.user, req.params.userId, req.query);
+  return success(res, { message: 'Fetched successfully', data });
+});
+
 const cities = asyncHandler(async (req, res) => {
   const data = await service.listCities(req.user, req.query);
   return success(res, { message: 'Fetched successfully', data });
 });
 
-module.exports = { follow, unfollow, status, following, followers, suggestions, byCategory, top, cities, userFollowing, userFollowers };
+module.exports = { follow, unfollow, status, following, followers, suggestions, byCategory, top, similar, cities, userFollowing, userFollowers };

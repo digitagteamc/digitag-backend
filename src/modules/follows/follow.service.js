@@ -273,6 +273,57 @@ async function listTop(viewer, { role = ROLES.CREATOR, featured = false, limit =
   }));
 }
 
+/**
+ * "Similar Profiles" on a creator/freelancer page: same role, sharing at least
+ * one category, most-followed first. Topped up with the most-followed of that
+ * role when too few share a category, so the section isn't empty for new niches.
+ */
+async function listSimilar(viewer, userId, { limit = 6 } = {}) {
+  const take = Math.min(Math.max(Number(limit) || 6, 1), 20);
+  const target = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, role: true, creatorProfile: { select: { categories: true } }, freelancerProfile: { select: { categories: true } } },
+  });
+  if (!target || !LISTABLE_ROLES.includes(target.role)) throw ApiError.notFound('User not found');
+
+  const blocks = viewer
+    ? await prisma.block.findMany({
+        where: { OR: [{ blockerId: viewer.id }, { blockedId: viewer.id }] },
+        select: { blockerId: true, blockedId: true },
+      })
+    : [];
+  const exclude = [target.id, ...(viewer ? [viewer.id] : []), ...blocks.map((b) => (b.blockerId === viewer.id ? b.blockedId : b.blockerId))];
+
+  const base = { role: target.role, status: 'ACTIVE', isProfileCompleted: true, id: { notIn: exclude } };
+  const categories = (target.creatorProfile || target.freelancerProfile)?.categories || [];
+  const profileKey = target.role === ROLES.CREATOR ? 'creatorProfile' : 'freelancerProfile';
+  const select = { ...userInclude.select, isVerified: true, _count: { select: { followers: true, posts: true } } };
+  const orderBy = [{ followers: { _count: 'desc' } }, { createdAt: 'desc' }];
+
+  const rows = categories.length
+    ? await prisma.user.findMany({ where: { ...base, [profileKey]: { categories: { hasSome: categories } } }, orderBy, take, select })
+    : [];
+  if (rows.length < take) {
+    const more = await prisma.user.findMany({
+      where: { ...base, id: { notIn: [...exclude, ...rows.map((r) => r.id)] } },
+      orderBy,
+      take: take - rows.length,
+      select,
+    });
+    rows.push(...more);
+  }
+
+  const categoryMap = await categoryService.resolveCategoryMap(
+    rows.flatMap((u) => (u.creatorProfile || u.freelancerProfile)?.categories || []),
+  );
+  return rows.map((u) => ({
+    ...shapeUser(u, categoryMap),
+    isVerified: Boolean(u.isVerified),
+    followerCount: u._count.followers,
+    postCount: u._count.posts,
+  }));
+}
+
 /** "Hyderabad, Telangana" / " hyderabad " → "Hyderabad". */
 function cityOf(location) {
   const first = String(location || '').split(',')[0].replace(/\s+/g, ' ').trim();
@@ -345,6 +396,7 @@ module.exports = {
   listSuggestions,
   listByCategory,
   listTop,
+  listSimilar,
   listCities,
   cityOf,
   status,

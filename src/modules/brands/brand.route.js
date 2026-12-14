@@ -31,6 +31,13 @@ router.put(
 router.get('/status', authenticate, authorize(ROLES.BRAND), controller.status);
 router.get('/me/status', authenticate, authorize(ROLES.BRAND), controller.status);
 router.get('/dashboard', authenticate, authorize(ROLES.BRAND), controller.dashboard);
+router.get(
+  '/analytics',
+  authenticate,
+  authorize(ROLES.BRAND),
+  validateRequest({ query: schemas.analyticsQuery }),
+  controller.analytics,
+);
 
 // Brand Home tab: Top YouTube Channels, Ad Types, Celebrities (admin-managed).
 // Browsing is open to pending brands too — only acting on it needs approval.

@@ -39,6 +39,11 @@ const dashboard = asyncHandler(async (req, res) => {
   return success(res, { message: MESSAGES.GENERIC.FETCHED, data });
 });
 
+const analytics = asyncHandler(async (req, res) => {
+  const data = await service.getAnalytics(req.user, req.query);
+  return success(res, { message: 'Fetched successfully', data });
+});
+
 const status = asyncHandler(async (req, res) => {
   const data = await service.getApprovalStatus(req.user.id);
   return success(res, { message: MESSAGES.GENERIC.FETCHED, data });
@@ -83,4 +88,5 @@ module.exports = {
   applicants,
   requirements,
   dashboard,
+  analytics,
 };

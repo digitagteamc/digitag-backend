@@ -38,6 +38,13 @@ const citiesQuery = Joi.object({
   limit: Joi.number().integer().min(1).max(30).optional(),
 }).unknown(true);
 router.get('/top', optionalAuth, validateRequest({ query: topQuery }), controller.top);
+// "Similar Profiles" on a creator / freelancer page.
+router.get(
+  '/:userId/similar',
+  authenticate,
+  validateRequest({ params: userIdParam, query: Joi.object({ limit: Joi.number().integer().min(1).max(20).optional() }).unknown(true) }),
+  controller.similar,
+);
 router.get('/cities', optionalAuth, validateRequest({ query: citiesQuery }), controller.cities);
 
 router.get('/:userId/status', authenticate, validateRequest({ params: userIdParam }), controller.status);
