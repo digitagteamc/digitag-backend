@@ -12,8 +12,8 @@ const userInclude = {
     role: true,
     mobileNumber: true,
     isPremium: true,
-    creatorProfile: { select: { name: true, profilePicture: true, location: true, bio: true, categories: true, instagramHandle: true, twitterHandle: true, facebookHandle: true } },
-    freelancerProfile: { select: { name: true, profilePicture: true, location: true, bio: true, categories: true, skills: true, instagramHandle: true, twitterHandle: true, facebookHandle: true } },
+    creatorProfile: { select: { name: true, profilePicture: true, location: true, bio: true, categories: true, languages: true, instagramHandle: true, instagramFollowers: true, youtubeHandle: true, youtubeFollowers: true, twitterHandle: true, facebookHandle: true } },
+    freelancerProfile: { select: { name: true, profilePicture: true, location: true, bio: true, categories: true, languages: true, skills: true, instagramHandle: true, instagramFollowers: true, twitterHandle: true, facebookHandle: true } },
   },
 };
 
@@ -38,6 +38,10 @@ function shapeUser(u, categoryMap) {
     instagramHandle: profile?.instagramHandle || null,
     twitterHandle: profile?.twitterHandle || null,
     facebookHandle: profile?.facebookHandle || null,
+    youtubeHandle: profile?.youtubeHandle || null,
+    instagramFollowers: profile?.instagramFollowers ?? null,
+    youtubeFollowers: profile?.youtubeFollowers ?? null,
+    languages: Array.isArray(profile?.languages) ? profile.languages : [],
   };
 }
 
@@ -245,7 +249,7 @@ function listableWhere(role, viewer) {
  */
 async function listTop(viewer, { role = ROLES.CREATOR, featured = false, limit = 12 } = {}) {
   const targetRole = LISTABLE_ROLES.includes(role) ? role : ROLES.CREATOR;
-  const take = Math.min(Math.max(Number(limit) || 12, 1), 30);
+  const take = Math.min(Math.max(Number(limit) || 12, 1), 100);
   const isFeatured = featured === true || featured === 'true';
   const orderBy = [
     ...(isFeatured ? [{ isPremium: 'desc' }, { isVerified: 'desc' }] : []),
