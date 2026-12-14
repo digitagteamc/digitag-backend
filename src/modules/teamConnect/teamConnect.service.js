@@ -143,4 +143,41 @@ async function userForTeamConnect(id) {
   };
 }
 
-module.exports = { notifyPurchasePaid, validServerKey, purchasesSince, userForTeamConnect, toEvent, sign };
+/**
+ * Users matching a name, phone or email (at least 3 characters), for Team Connect's "Add client":
+ * a client who pays outside Digitag is linked to their Digitag account when they have one.
+ */
+async function searchUsersForTeamConnect(q) {
+  const term = String(q || '').trim().slice(0, 100);
+  if (term.length < 3) return [];
+  const digits = term.replace(/\D/g, '');
+  const named = { contains: term, mode: 'insensitive' };
+  const rows = await prisma.user.findMany({
+    where: {
+      status: 'ACTIVE',
+      OR: [
+        // Phone: the last 10 digits, so "+91 98765 43210" finds 9876543210.
+        ...(digits.length >= 3 ? [{ mobileNumber: { contains: digits.slice(-10) } }] : []),
+        { creatorProfile: { is: { OR: [{ name: named }, { email: named }] } } },
+        { freelancerProfile: { is: { OR: [{ name: named }, { email: named }] } } },
+      ],
+    },
+    select: {
+      id: true, role: true, mobileNumber: true, countryCode: true,
+      creatorProfile: { select: { name: true, email: true, location: true } },
+      freelancerProfile: { select: { name: true, email: true, location: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 20,
+  });
+  return rows.map((u) => ({
+    id: u.id,
+    role: u.role,
+    name: u.creatorProfile?.name || u.freelancerProfile?.name || null,
+    phone: `${u.countryCode || '+91'}${u.mobileNumber}`,
+    email: u.creatorProfile?.email || u.freelancerProfile?.email || null,
+    city: u.creatorProfile?.location || u.freelancerProfile?.location || null,
+  }));
+}
+
+module.exports = { notifyPurchasePaid, validServerKey, purchasesSince, userForTeamConnect, searchUsersForTeamConnect, toEvent, sign };
