@@ -13,6 +13,8 @@ const categoryService = require('../categories/category.service');
 const brandUserSelect = {
   select: {
     id: true,
+    // BRAND or AGENCY — the app hides chat for agency campaigns (TeamC makes the intro).
+    role: true,
     brandProfile: { select: { name: true, profilePicture: true, industry: true, city: true } },
   },
 };

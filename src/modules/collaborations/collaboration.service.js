@@ -182,8 +182,11 @@ async function createCollaboration(
   await push.sendToUser(receiverId, (t) =>
     push.notificationMessage(
       t,
-      { type: 'COLLAB_REQUEST', collabId: collab.id },
-      { title: 'New Collaboration Request', body: `${senderName} wants to collaborate with you` },
+      // postId lets a Brand / Agency tap straight into that campaign's responses.
+      { type: 'COLLAB_REQUEST', collabId: collab.id, ...(collab.postId ? { postId: collab.postId } : {}) },
+      isCompanyRole(receiver.role)
+        ? { title: 'New response to your campaign', body: `${senderName} is interested in your campaign` }
+        : { title: 'New Collaboration Request', body: `${senderName} wants to collaborate with you` },
     ),
   );
 
