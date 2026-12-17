@@ -501,13 +501,45 @@ async function updatePostStatus(user, id, status) {
   if (!existing || !existing.isActive) throw ApiError.notFound(MESSAGES.POST.NOT_FOUND);
   if (existing.userId !== user.id) throw ApiError.forbidden(MESSAGES.POST.NOT_OWNER);
 
+  const data = { status };
+  // Reopening a campaign its deadline closed: give it a fresh week, otherwise it
+  // stays invisible and the housekeeping job closes it again within 15 minutes.
+  if (status === 'OPEN' && isCompanyRole(existing.role) && existing.expiresAt && existing.expiresAt <= new Date()) {
+    data.expiresAt = campaignDeadline(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000));
+  }
   const post = await prisma.post.update({
     where: { id },
-    data: { status },
+    data,
     include: buildPostInclude(),
   });
+  if (status === 'COMPLETED' && isCompanyRole(existing.role)) await declinePendingApplicants(existing, 'completed');
   await invalidateAllFeeds();
   return shapePost(post, await resolveCategoryMap([post]));
+}
+
+/**
+ * A campaign that's done or deleted can't hire anyone else — answer everyone
+ * still waiting instead of leaving their request pending forever.
+ */
+async function declinePendingApplicants(post, reason) {
+  const pending = await prisma.collaboration.findMany({
+    where: { postId: post.id, status: 'PENDING' },
+    select: { id: true, senderId: true },
+  });
+  if (!pending.length) return;
+  await prisma.collaboration.updateMany({
+    where: { id: { in: pending.map((c) => c.id) }, status: 'PENDING' },
+    data: { status: 'DECLINED', respondedAt: new Date() },
+  });
+  const title = post.title || 'This campaign';
+  const body = reason === 'deleted'
+    ? `"${title}" was removed by the brand, so your application was closed.`
+    : `"${title}" has finished hiring. Keep an eye out for new campaigns!`;
+  await Promise.all(pending.map((c) =>
+    push.sendToUser(c.senderId, (t) =>
+      push.notificationMessage(t, { type: 'COLLAB_DECLINED', collabId: c.id }, { title: 'Campaign closed', body }),
+    ).catch(() => {}),
+  ));
 }
 
 async function deletePost(user, id) {
@@ -519,6 +551,7 @@ async function deletePost(user, id) {
     where: { id },
     data: { isActive: false },
   });
+  if (isCompanyRole(existing.role)) await declinePendingApplicants(existing, 'deleted');
 
   // imageKeys covers multi-image portfolio posts; imageKey is only checked
   // as a fallback for older rows that predate the array field.

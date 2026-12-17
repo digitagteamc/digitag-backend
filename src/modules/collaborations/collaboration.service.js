@@ -129,9 +129,23 @@ async function createCollaboration(
     // stops accepting new requests from anyone, not just whoever already
     // collaborated on it.
     if (post.status === 'COMPLETED') throw ApiError.conflict('This collaboration opportunity has already been filled');
-    if (post.status === 'CLOSED') throw ApiError.notFound('Post not found');
+    if (post.status === 'CLOSED') {
+      if (isCompanyRole(post.role)) throw ApiError.conflict('Applications for this campaign have closed');
+      throw ApiError.notFound('Post not found');
+    }
     if (isCompanyRole(post.role) && !post.targetRoles.includes(senderRole)) {
       throw ApiError.forbidden('This requirement is not open to your role');
+    }
+    // Campaigns: the housekeeping job closes these every 15 min — don't let
+    // anyone slip in between the deadline / last spot and that run.
+    if (isCompanyRole(post.role)) {
+      if (post.expiresAt && post.expiresAt <= new Date()) {
+        throw ApiError.conflict('Applications for this campaign have closed');
+      }
+      if (post.creatorCountMax > 0) {
+        const filled = await prisma.collaboration.count({ where: { postId, status: { in: ['ACCEPTED', 'COMPLETED'] } } });
+        if (filled >= post.creatorCountMax) throw ApiError.conflict('All spots on this campaign are filled');
+      }
     }
   }
 
