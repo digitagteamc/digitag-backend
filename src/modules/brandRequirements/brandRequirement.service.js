@@ -327,13 +327,17 @@ function nicheWhere(niche) {
 /** Header card on Paid Collabs: live count and this week's open budget. */
 async function openSummary(where) {
   const week = { ...where, createdAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) } };
-  const [liveCount, withMax, floorOnly] = await Promise.all([
-    prisma.post.count({ where }),
-    prisma.post.aggregate({ where: { ...week, budgetMax: { not: null } }, _sum: { budgetMax: true } }),
-    // Open-ended ("₹5,00,000+") budgets count at their floor.
-    prisma.post.aggregate({ where: { ...week, budgetMax: null, budgetMin: { not: null } }, _sum: { budgetMin: true } }),
-  ]);
-  return { liveCount, weekBudget: (withMax._sum.budgetMax || 0) + (floorOnly._sum.budgetMin || 0) };
+  // Open-ended ("₹5,00,000+") budgets count at their floor.
+  const budgetOf = async (w) => {
+    const [withMax, floorOnly] = await Promise.all([
+      prisma.post.aggregate({ where: { ...w, budgetMax: { not: null } }, _sum: { budgetMax: true } }),
+      prisma.post.aggregate({ where: { ...w, budgetMax: null, budgetMin: { not: null } }, _sum: { budgetMin: true } }),
+    ]);
+    return (withMax._sum.budgetMax || 0) + (floorOnly._sum.budgetMin || 0);
+  };
+  const [liveCount, weekBudget, openBudget] = await Promise.all([prisma.post.count({ where }), budgetOf(week), budgetOf(where)]);
+  // openBudget: every live campaign (the banner). weekBudget kept for older app builds.
+  return { liveCount, weekBudget, openBudget };
 }
 
 /** Best match: posts in the viewer's categories first, then the rest — both newest first, paged as one list. */
