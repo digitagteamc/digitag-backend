@@ -5,6 +5,8 @@ const createRequirementSchema = Joi.object({
   // The composer's "Freelancers can also see this" checkbox. AGENCIES
   // requirements always reach freelancers regardless.
   freelancersCanSee: Joi.boolean().default(false),
+  // "Auto-invite matching creators": push the campaign to people whose profile category matches.
+  autoInvite: Joi.boolean().default(true),
   title: Joi.string().trim().max(150).allow('', null).optional(),
   category: Joi.string().trim().max(100).allow('', null).optional(),
   budget: Joi.string().trim().max(100).allow('', null).optional(),

@@ -141,6 +141,7 @@ async function createRequirement(user, data) {
     genderPreference: data.genderPreference,
     deliverables: data.deliverables,
     visibility: data.visibility,
+    autoInvite: data.autoInvite !== false,
   });
   const row = await prisma.post.findUnique({ where: { id: post.id }, include: { user: brandUserSelect } });
   return shapeRequirement(row, { pitchCount: 0, filledCount: 0 });

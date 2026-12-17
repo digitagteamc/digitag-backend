@@ -21,6 +21,10 @@ router.get('/brands/:id', admin, validateRequest({ params: idParam }), c.getBran
 router.post('/brands/:id/approve', ...sa, validateRequest({ params: idParam }), c.approveBrand);
 router.post('/brands/:id/reject', ...sa, validateRequest({ params: idParam, body: v.rejectBrand }), c.rejectBrand);
 
+// Agency intros — every Agency shortlist, worked by the TeamC team
+router.get('/agency-intros', admin, validateRequest({ query: v.agencyIntroListQuery }), c.listAgencyIntros);
+router.patch('/agency-intros/:id', admin, validateRequest({ params: idParam, body: v.updateAgencyIntro }), c.updateAgencyIntro);
+
 // YouTube channels — Brand Home "Top YouTube Channels"
 router.get('/youtube-channels', admin, validateRequest({ query: v.searchQuery }), c.listYoutubeChannels);
 router.post('/youtube-channels', ...sa, validateRequest({ body: v.createYoutubeChannel }), c.createYoutubeChannel);

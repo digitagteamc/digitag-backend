@@ -200,6 +200,42 @@ function boostHoursToExpiresAt(boostHours) {
   return new Date(Date.now() + boostHours * 60 * 60 * 1000);
 }
 
+/**
+ * Who hears about a new Brand / Agency campaign: active Creators (and Freelancers,
+ * when the campaign targets them) with category alerts on, whose profile lists the
+ * campaign's category. If nobody matches (or there's no category), it falls back to
+ * everyone in those roles so a campaign is never posted to silence.
+ */
+async function campaignAudience(post) {
+  const baseUser = { status: 'ACTIVE', notifyCategoryPosts: true, pushNotificationsEnabled: true };
+  const roles = post.targetRoles || [];
+  if (post.category) {
+    const cats = await prisma.category.findMany({
+      where: { name: { equals: post.category.trim(), mode: 'insensitive' }, isActive: true },
+      select: { id: true },
+    });
+    const catIds = cats.map((c) => c.id);
+    if (catIds.length) {
+      const matchWhere = (relation) => ({
+        OR: [{ categoryId: { in: catIds } }, { categories: { hasSome: catIds } }],
+        user: { ...baseUser, ...relation },
+      });
+      const [creators, freelancers] = await Promise.all([
+        roles.includes(ROLES.CREATOR)
+          ? prisma.creatorProfile.findMany({ where: matchWhere({ role: ROLES.CREATOR }), select: { userId: true } })
+          : [],
+        roles.includes(ROLES.FREELANCER)
+          ? prisma.freelancerProfile.findMany({ where: matchWhere({ role: ROLES.FREELANCER }), select: { userId: true } })
+          : [],
+      ]);
+      const matched = [...new Set([...creators, ...freelancers].map((m) => m.userId))];
+      if (matched.length) return matched;
+    }
+  }
+  const everyone = await prisma.user.findMany({ where: { ...baseUser, role: { in: roles } }, select: { id: true } });
+  return everyone.map((u) => u.id);
+}
+
 async function createPost(user, data) {
   if (isCompanyRole(user.role)) await assertApprovedBrand(user.id);
   const post = await prisma.post.create({
@@ -318,28 +354,25 @@ async function createPost(user, data) {
           }
         }
       } else if (isCompanyRole(user.role)) {
-        // Brand requirement: reaches every Creator, plus every Freelancer only
-        // when the brand asked for freelancers too (post.targetRoles).
-        const audience = await prisma.user.findMany({
-          where: {
-            role: { in: post.targetRoles },
-            status: 'ACTIVE',
-            notifyCategoryPosts: true,
-            pushNotificationsEnabled: true,
-          },
-          select: { id: true },
-        });
-        const audienceIds = audience.map((u) => u.id).filter((id) => !otherIds.has(id));
-        if (audienceIds.length) {
-          const blockedIds = await getBlockedIds();
-          const notBlocked = audienceIds.filter((id) => !blockedIds.has(id));
-          await push.sendBroadcast(notBlocked, (t) =>
-            push.notificationMessage(
-              t,
-              { type: 'NEW_BRAND_POST', postId: post.id },
-              { title: `New requirement from ${posterName}`, body: post.title || preview },
-            ),
-          );
+        // Brand / Agency campaign → "new campaign for you" alerts, only when the
+        // composer left "Auto-invite matching creators" on.
+        if (data.autoInvite !== false) {
+          const audienceIds = (await campaignAudience(post)).filter((id) => !otherIds.has(id));
+          if (audienceIds.length) {
+            const blockedIds = await getBlockedIds();
+            const notBlocked = audienceIds.filter((id) => !blockedIds.has(id));
+            const what = post.category ? `${post.category} campaign` : 'campaign';
+            await push.sendBroadcast(notBlocked, (t) =>
+              push.notificationMessage(
+                t,
+                { type: 'NEW_BRAND_POST', postId: post.id },
+                {
+                  title: `New ${what} for you`,
+                  body: `${posterName} is looking for ${post.targetRoles.includes(ROLES.FREELANCER) ? 'creators & freelancers' : 'creators'}${post.budget ? ` · ${post.budget}` : ''}. Tap to apply.`,
+                },
+              ),
+            );
+          }
         }
       } else if (user.role === ROLES.FREELANCER) {
         const creators = await prisma.user.findMany({

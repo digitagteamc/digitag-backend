@@ -580,6 +580,7 @@ model Collaboration {
   receiver     User          @relation("ReceivedCollabs", fields: [receiverId], references: [id], onDelete: Cascade)
   post         Post?         @relation(fields: [postId], references: [id], onDelete: SetNull)
   conversation Conversation?
+  agencyIntro  AgencyIntro?
 
   @@unique([senderId, receiverId, postId])
   // Per-requirement lookups: "View Responses", filled-spot counts.
@@ -1364,4 +1365,33 @@ model CelebrityApplication {
 
   @@index([status, createdAt])
   @@index([email])
+}
+
+// -------------------------
+// Agency intros — TeamC's queue
+// -------------------------
+
+// An Agency shortlisted someone (accepted a response to its campaign). Agencies
+// never contact people in-app, so each shortlist becomes an intro the TeamC team
+// works through on the website admin (/admin/agency-intros).
+enum AgencyIntroStatus {
+  NEW
+  CONTACTED
+  CONNECTED
+  CLOSED
+}
+
+model AgencyIntro {
+  id              String            @id @default(uuid())
+  collaborationId String            @unique
+  status          AgencyIntroStatus @default(NEW)
+  adminNote       String?
+  handledBy       String?
+  handledAt       DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  collaboration Collaboration @relation(fields: [collaborationId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
 }

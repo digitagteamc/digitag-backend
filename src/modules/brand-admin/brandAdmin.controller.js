@@ -3,6 +3,7 @@ const { success } = require('../../utils/apiResponse');
 const MESSAGES = require('../../constants/messages');
 const STATUS = require('../../constants/statusCodes');
 const service = require('./brandAdmin.service');
+const agencyIntros = require('../brands/agencyIntro.service');
 
 const YOUTUBE = { type: 'YOUTUBE' };
 
@@ -14,6 +15,11 @@ const paged = (fn) => asyncHandler(async (req, res) => {
 });
 
 module.exports = {
+  // Agency intros — TeamC queue
+  listAgencyIntros: paged((req) => agencyIntros.listIntros(req.query)),
+  updateAgencyIntro: asyncHandler(async (req, res) =>
+    ok(res, await agencyIntros.updateIntro(req.admin, req.params.id, req.body), 'Intro updated')),
+
   // Brands
   listBrands: paged((req) => service.listBrands(req.query)),
   listPendingBrands: paged((req) => service.listBrands({ ...req.query, status: 'PENDING' })),

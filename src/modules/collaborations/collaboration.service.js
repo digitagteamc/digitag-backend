@@ -4,6 +4,7 @@ const { COLLAB_TARGET_ROLES, ROLES, isCompanyRole } = require('../../constants/r
 const { displayName } = require('../../utils/userHelpers');
 const { assertApprovedBrand } = require('../brands/brandApproval');
 const { agencyContactError } = require('../brands/agencyContact');
+const agencyIntros = require('../brands/agencyIntro.service');
 const push = require('../../services/push/push.service');
 const { assertNotBlocked } = require('../blocks/block.service');
 
@@ -309,6 +310,9 @@ async function respondToCollaboration(userId, collabId, action) {
 
     return updatedCollab;
   });
+
+  // Shortlist → TeamC's intro queue + alert (fire-and-forget; never fails the shortlist).
+  if (nextStatus === 'ACCEPTED' && responderIsAgency) agencyIntros.recordShortlist(updated.id);
 
   const responderName = displayName(updated.receiver);
   const notifBody = nextStatus === 'ACCEPTED'

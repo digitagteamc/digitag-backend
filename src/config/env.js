@@ -174,6 +174,12 @@ const env = {
   // whatsapp.service.js no-ops with a log line until both are set.
   AISENSY_API_KEY: optional('AISENSY_API_KEY'),
   AISENSY_CAMPAIGN_NAME: optional('AISENSY_CAMPAIGN_NAME'),
+  // TeamC alerts when an Agency shortlists someone. Email goes out whenever
+  // Resend is configured; WhatsApp only once an AiSensy campaign for the
+  // (Meta-approved) intro template exists and its name is set here.
+  TEAMC_ALERT_EMAIL: optional('TEAMC_ALERT_EMAIL', 'support@thedigitag.ai'),
+  TEAMC_ALERT_WHATSAPP: optional('TEAMC_ALERT_WHATSAPP', '917680805720'),
+  AISENSY_INTRO_CAMPAIGN_NAME: optional('AISENSY_INTRO_CAMPAIGN_NAME'),
 
   // Remote kill switch for the whole Premium surface (Upgrade button, Who
   // Viewed My Profile, Boost) — the app reads this from GET /config on

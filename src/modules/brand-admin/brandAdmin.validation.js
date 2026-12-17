@@ -12,6 +12,16 @@ const brandListQuery = searchQuery.keys({
   status: Joi.string().valid('PENDING', 'APPROVED', 'REJECTED').optional(),
   role: Joi.string().valid('BRAND', 'AGENCY').optional(),
 });
+// ---- Agency intros (TeamC queue)
+const AGENCY_INTRO_STATUSES = ['NEW', 'CONTACTED', 'CONNECTED', 'CLOSED'];
+const agencyIntroListQuery = searchQuery.keys({
+  status: Joi.string().valid(...AGENCY_INTRO_STATUSES).optional(),
+});
+const updateAgencyIntro = Joi.object({
+  status: Joi.string().valid(...AGENCY_INTRO_STATUSES).optional(),
+  adminNote: Joi.string().trim().max(1000).allow('', null).optional(),
+}).or('status', 'adminNote');
+
 const rejectBrand = Joi.object({
   reason: Joi.string().trim().max(500).allow('', null).optional(),
 });
@@ -98,6 +108,8 @@ module.exports = {
   searchQuery,
   brandListQuery,
   rejectBrand,
+  agencyIntroListQuery,
+  updateAgencyIntro,
   createYoutubeChannel,
   updateYoutubeChannel,
   createChannel,
