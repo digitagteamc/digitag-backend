@@ -5,6 +5,7 @@ const { invitedPostIds } = require('./campaignInvite.service');
 const { ratingSummaries } = require('../reviews/review.service');
 const { parsePagination, buildPaginationMeta } = require('../../utils/pagination');
 const postService = require('../posts/post.service');
+const { parseBudget } = require('../../utils/budget');
 const categoryService = require('../categories/category.service');
 
 // The app's "Who are you looking for?" requirements, stored as brand posts so
@@ -155,6 +156,43 @@ async function createRequirement(user, data) {
   });
   const row = await prisma.post.findUnique({ where: { id: post.id }, include: { user: brandUserSelect } });
   return shapeRequirement(row, { pitchCount: 0, filledCount: 0 });
+}
+
+async function updateRequirement(user, id, data) {
+  const post = await prisma.post.findUnique({ where: { id } });
+  if (!post || !post.isActive || !isCompanyRole(post.role)) throw ApiError.notFound('Campaign not found');
+  if (post.userId !== user.id) throw ApiError.forbidden('Only the owner can edit this campaign');
+  if (post.status === 'COMPLETED') throw ApiError.badRequest('This campaign is finished. Post a new one instead.');
+
+  const filled = (await filledCounts([id])).get(id) || 0;
+  const min = data.creatorCountMin !== undefined ? data.creatorCountMin : post.creatorCountMin;
+  const max = data.creatorCountMax !== undefined ? data.creatorCountMax : post.creatorCountMax;
+  if (min != null && max != null && min > max) throw ApiError.badRequest('Minimum creators cannot be more than maximum');
+  if (max != null && max > 0 && max < filled) {
+    throw ApiError.badRequest(`You've already hired ${filled}. Spots can't go below that.`);
+  }
+
+  const patch = {};
+  for (const k of ['title', 'category', 'deliverables']) if (data[k] !== undefined) patch[k] = data[k] || null;
+  if (data.message !== undefined) patch.description = data.message || '';
+  if (data.creatorCountMin !== undefined) patch.creatorCountMin = data.creatorCountMin;
+  if (data.creatorCountMax !== undefined) patch.creatorCountMax = data.creatorCountMax;
+  if (data.budget !== undefined) Object.assign(patch, { budget: data.budget || null }, parseBudget(data.budget));
+  if (data.freelancersCanSee !== undefined) {
+    patch.targetRoles = data.freelancersCanSee ? [ROLES.CREATOR, ROLES.FREELANCER] : [ROLES.CREATOR];
+    patch.visibility = data.freelancersCanSee ? 'CREATORS_AND_FREELANCERS' : 'CREATORS';
+  }
+  if (data.applyBy !== undefined) patch.expiresAt = postService.campaignDeadline(data.applyBy);
+
+  if (data.reopen && post.status === 'CLOSED') {
+    const deadline = patch.expiresAt !== undefined ? patch.expiresAt : post.expiresAt;
+    if (deadline && deadline <= new Date()) throw ApiError.badRequest('Pick a new deadline to reopen this campaign');
+    if (max != null && max > 0 && filled >= max) throw ApiError.badRequest('All spots are filled. Add more spots to reopen.');
+    Object.assign(patch, { status: 'OPEN', closedAt: null });
+  }
+
+  const row = await prisma.post.update({ where: { id }, data: patch, include: { user: brandUserSelect } });
+  return shapeRequirement(row, { filledCount: filled });
 }
 
 async function listMyRequirements(user, query = {}) {
@@ -340,4 +378,4 @@ async function getRequirementById(user, id) {
   };
 }
 
-module.exports = { createRequirement, listMyRequirements, listOpenRequirements, getRequirementById };
+module.exports = { updateRequirement, createRequirement, listMyRequirements, listOpenRequirements, getRequirementById };

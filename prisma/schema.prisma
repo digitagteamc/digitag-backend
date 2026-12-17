@@ -438,6 +438,9 @@ model Post {
   // the post stops being shown to other users once this passes, but the
   // owner can still see it. Unrelated to boostedUntil below.
   expiresAt         DateTime?
+  // Campaigns: when it last moved to CLOSED. Pending applicants still waiting
+  // 7 days later are declined by the housekeeping job. Null while open.
+  closedAt          DateTime?
   // Premium "Boost" feature: while boostedUntil is in the future, this post
   // sorts above everything else in feeds. boostedAt (when the boost button
   // was last pressed) is what the monthly-allowance count is based on, kept

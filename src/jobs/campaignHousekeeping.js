@@ -10,17 +10,19 @@ const { runExclusive, JOB_LOCKS } = require('./jobLock');
  *  2. Close campaigns whose spots are all filled (accepted / shortlisted / completed).
  *  3. Remind the owner about responses left unanswered for 48h (at most every 48h).
  *  4. Remind invited people who haven't applied that the campaign closes within 24h.
+ *  5. Campaigns closed 7+ days ago: decline anyone still waiting, and tell them.
  */
 
 const HOUR = 60 * 60 * 1000;
 const UNANSWERED_AFTER_MS = 48 * HOUR;
+const STALE_AFTER_CLOSE_MS = 7 * 24 * HOUR;
 const FILLED_STATUSES = ['ACCEPTED', 'COMPLETED'];
 const openCampaign = { role: { in: COMPANY_ROLES }, status: 'OPEN', isActive: true };
 
 const titleOf = (p) => p.title || (p.category ? `${p.category} campaign` : 'your campaign');
 
 async function closeCampaign(post, reason) {
-  await prisma.post.update({ where: { id: post.id }, data: { status: 'CLOSED' } });
+  await prisma.post.update({ where: { id: post.id }, data: { status: 'CLOSED', closedAt: new Date() } });
   const pending = await prisma.collaboration.count({ where: { postId: post.id, status: 'PENDING' } });
   const body = reason === 'deadline'
     ? `Applications for "${titleOf(post)}" have closed.${pending ? ` ${pending} response${pending === 1 ? '' : 's'} still waiting for you.` : ''}`
@@ -127,6 +129,24 @@ async function remindInvitees(now) {
   return invites.length;
 }
 
+async function declineStale(now) {
+  // Lazy: post.service pulls in a lot, and the job file is loaded at boot.
+  const { declinePendingApplicants } = require('../modules/posts/post.service');
+  const stale = await prisma.post.findMany({
+    where: {
+      role: { in: COMPANY_ROLES },
+      status: 'CLOSED',
+      isActive: true,
+      closedAt: { lte: new Date(now.getTime() - STALE_AFTER_CLOSE_MS) },
+      collaborations: { some: { status: 'PENDING' } },
+    },
+    select: { id: true, title: true },
+    take: 200,
+  });
+  for (const p of stale) await declinePendingApplicants(p, 'stale');
+  return stale.length;
+}
+
 async function runCampaignHousekeeping() {
   try {
     await runExclusive(
@@ -137,8 +157,9 @@ async function runCampaignHousekeeping() {
         const filled = await closeFilled();
         const owners = await remindOwners(now);
         const invitees = await remindInvitees(now);
-        if (expired || filled || owners || invitees) {
-          logger.info('[Campaigns] housekeeping', { expired, filled, ownersReminded: owners, inviteesReminded: invitees });
+        const stale = await declineStale(now);
+        if (expired || filled || owners || invitees || stale) {
+          logger.info('[Campaigns] housekeeping', { expired, filled, ownersReminded: owners, inviteesReminded: invitees, staleClosed: stale });
         }
       },
       { timeoutMs: 10 * 60 * 1000 },

@@ -96,7 +96,7 @@ const boostQuota = asyncHandler(async (req, res) => {
 });
 
 const updateStatus = asyncHandler(async (req, res) => {
-  const data = await service.updatePostStatus(req.user, req.params.id, req.body.status);
+  const data = await service.updatePostStatus(req.user, req.params.id, req.body.status, { declinePending: req.body.declinePending === true });
   return success(res, { message: 'Post status updated', data });
 });
 

@@ -41,4 +41,13 @@ router.post(
   controller.create,
 );
 
+// Owner edits budget / spots / deadline / audience / brief after launch.
+router.patch(
+  '/:id',
+  authenticate,
+  authorize(...COMPANY_ROLES),
+  validateRequest({ params: idParam, body: schemas.updateRequirementSchema }),
+  controller.update,
+);
+
 module.exports = router;

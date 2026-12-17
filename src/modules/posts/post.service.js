@@ -495,13 +495,14 @@ const POST_STATUS_VALUES = ['OPEN', 'COMPLETED', 'CLOSED'];
  *  record but blocks new collaboration requests from anyone; CLOSED hides it
  *  from feeds like a delete, but — unlike isActive — the owner can reopen it
  *  by setting status back to OPEN. */
-async function updatePostStatus(user, id, status) {
+async function updatePostStatus(user, id, status, { declinePending = false } = {}) {
   if (!POST_STATUS_VALUES.includes(status)) throw ApiError.badRequest('Invalid post status');
   const existing = await prisma.post.findUnique({ where: { id } });
   if (!existing || !existing.isActive) throw ApiError.notFound(MESSAGES.POST.NOT_FOUND);
   if (existing.userId !== user.id) throw ApiError.forbidden(MESSAGES.POST.NOT_OWNER);
 
   const data = { status };
+  if (isCompanyRole(existing.role)) data.closedAt = status === 'CLOSED' ? new Date() : null;
   // Reopening a campaign its deadline closed: give it a fresh week, otherwise it
   // stays invisible and the housekeeping job closes it again within 15 minutes.
   if (status === 'OPEN' && isCompanyRole(existing.role) && existing.expiresAt && existing.expiresAt <= new Date()) {
@@ -512,7 +513,9 @@ async function updatePostStatus(user, id, status) {
     data,
     include: buildPostInclude(),
   });
-  if (status === 'COMPLETED' && isCompanyRole(existing.role)) await declinePendingApplicants(existing, 'completed');
+  if (isCompanyRole(existing.role) && (status === 'COMPLETED' || (status === 'CLOSED' && declinePending))) {
+    await declinePendingApplicants(existing, status === 'COMPLETED' ? 'completed' : 'closed');
+  }
   await invalidateAllFeeds();
   return shapePost(post, await resolveCategoryMap([post]));
 }
@@ -532,9 +535,12 @@ async function declinePendingApplicants(post, reason) {
     data: { status: 'DECLINED', respondedAt: new Date() },
   });
   const title = post.title || 'This campaign';
-  const body = reason === 'deleted'
-    ? `"${title}" was removed by the brand, so your application was closed.`
-    : `"${title}" has finished hiring. Keep an eye out for new campaigns!`;
+  const body = {
+    deleted: `"${title}" was removed by the brand, so your application was closed.`,
+    completed: `"${title}" has finished hiring. Keep an eye out for new campaigns!`,
+    closed: `"${title}" stopped taking applications. Keep an eye out for new campaigns!`,
+    stale: `"${title}" closed without a reply on your application. Keep an eye out for new campaigns!`,
+  }[reason];
   await Promise.all(pending.map((c) =>
     push.sendToUser(c.senderId, (t) =>
       push.notificationMessage(t, { type: 'COLLAB_DECLINED', collabId: c.id }, { title: 'Campaign closed', body }),
@@ -671,4 +677,6 @@ module.exports = {
   resolveCategoryMap,
   notExpiredWhere,
   updatePostStatus,
+  campaignDeadline,
+  declinePendingApplicants,
 };

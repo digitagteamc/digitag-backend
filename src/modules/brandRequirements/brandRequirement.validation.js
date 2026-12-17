@@ -4,7 +4,7 @@ const createRequirementSchema = Joi.object({
   targetType: Joi.string().valid('CREATORS', 'AGENCIES').default('CREATORS'),
   // The composer's "Freelancers can also see this" checkbox. AGENCIES
   // requirements always reach freelancers regardless.
-  freelancersCanSee: Joi.boolean().default(false),
+  freelancersCanSee: Joi.boolean().default(true),
   // "Auto-invite matching creators": push the campaign to people whose profile category matches.
   autoInvite: Joi.boolean().default(true),
   title: Joi.string().trim().max(150).allow('', null).optional(),
@@ -23,6 +23,21 @@ const createRequirementSchema = Joi.object({
   applyBy: Joi.date().iso().min('now').max(Date.now() + 90 * 24 * 60 * 60 * 1000).allow(null).optional(),
 });
 
+// Edit after launch. Everything optional; at least one field.
+const updateRequirementSchema = Joi.object({
+  title: Joi.string().trim().max(150).allow('', null).optional(),
+  category: Joi.string().trim().max(100).allow('', null).optional(),
+  budget: Joi.string().trim().max(100).allow('', null).optional(),
+  creatorCountMin: Joi.number().integer().min(0).allow(null).optional(),
+  creatorCountMax: Joi.number().integer().min(0).allow(null).optional(),
+  deliverables: Joi.string().trim().max(500).allow('', null).optional(),
+  message: Joi.string().trim().max(2000).allow('', null).optional(),
+  freelancersCanSee: Joi.boolean().optional(),
+  applyBy: Joi.date().iso().min('now').max(Date.now() + 90 * 24 * 60 * 60 * 1000).allow(null).optional(),
+  // Closed campaign: open it for applications again as part of the same save.
+  reopen: Joi.boolean().optional(),
+}).min(1);
+
 const inviteOptionsQuery = Joi.object({ userId: Joi.string().uuid().required() });
 const inviteBody = Joi.object({ userId: Joi.string().uuid().required() });
 
@@ -36,4 +51,4 @@ const listQuery = Joi.object({
   limit: Joi.number().integer().min(1).max(100).optional(),
 }).unknown(true);
 
-module.exports = { createRequirementSchema, listQuery, inviteOptionsQuery, inviteBody };
+module.exports = { createRequirementSchema, updateRequirementSchema, listQuery, inviteOptionsQuery, inviteBody };

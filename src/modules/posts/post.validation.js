@@ -43,6 +43,8 @@ const updatePostSchema = Joi.object({
 
 const updateStatusSchema = Joi.object({
   status: Joi.string().valid('OPEN', 'COMPLETED', 'CLOSED').required(),
+  // Campaigns, on CLOSED: also decline everyone still waiting (and tell them).
+  declinePending: Joi.boolean().optional(),
 });
 
 const listQuery = pagination.keys({

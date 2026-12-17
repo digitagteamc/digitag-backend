@@ -25,6 +25,11 @@ const getById = asyncHandler(async (req, res) => {
   return success(res, { message: MESSAGES.GENERIC.FETCHED, data });
 });
 
+const update = asyncHandler(async (req, res) => {
+  const data = await service.updateRequirement(req.user, req.params.id, req.body);
+  return success(res, { message: 'Campaign updated', data });
+});
+
 const inviteOptions = asyncHandler(async (req, res) => {
   const data = await invites.inviteOptions(req.user, req.query.userId);
   return success(res, { message: MESSAGES.GENERIC.FETCHED, data });
@@ -35,4 +40,4 @@ const invite = asyncHandler(async (req, res) => {
   return success(res, { statusCode: STATUS.CREATED, message: 'Invite sent', data });
 });
 
-module.exports = { create, listMine, listOpen, getById, inviteOptions, invite };
+module.exports = { update, create, listMine, listOpen, getById, inviteOptions, invite };
