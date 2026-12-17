@@ -48,6 +48,7 @@ function shapeRequirement(post, { pitchCount, filledCount } = {}) {
     deliverables: post.deliverables,
     visibility: post.visibility,
     message: post.description || null,
+    imageUrls: post.imageUrls?.length ? post.imageUrls : post.imageUrl ? [post.imageUrl] : [],
     status: post.status === 'OPEN' ? 'ACTIVE' : post.status,
     // Campaign deadline ("Applications close on"); null = open until closed / filled.
     applyBy: post.expiresAt ?? null,
@@ -147,6 +148,10 @@ async function createRequirement(user, data) {
     visibility: data.visibility,
     autoInvite: data.autoInvite !== false,
     applyBy: data.applyBy || null,
+    imageUrl: data.imageUrls?.[0] || null,
+    imageKey: data.imageKeys?.[0] || null,
+    imageUrls: data.imageUrls || [],
+    imageKeys: data.imageKeys || [],
   });
   const row = await prisma.post.findUnique({ where: { id: post.id }, include: { user: brandUserSelect } });
   return shapeRequirement(row, { pitchCount: 0, filledCount: 0 });

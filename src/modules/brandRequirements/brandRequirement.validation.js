@@ -17,6 +17,9 @@ const createRequirementSchema = Joi.object({
   visibility: Joi.string().trim().max(100).allow('', null).optional(),
   message: Joi.string().trim().max(2000).allow('', null).optional(),
   // "Applications close on" (YYYY-MM-DD or ISO). Closes at the end of that day, IST.
+  // Up to 3 reference images, uploaded first via POST /uploads/image?folder=posts.
+  imageUrls: Joi.array().items(Joi.string().uri({ scheme: ['https', 'http'] }).max(1000)).max(3).optional(),
+  imageKeys: Joi.array().items(Joi.string().max(500)).max(3).optional(),
   applyBy: Joi.date().iso().min('now').max(Date.now() + 90 * 24 * 60 * 60 * 1000).allow(null).optional(),
 });
 
