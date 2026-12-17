@@ -14,7 +14,7 @@ const list = asyncHandler(async (req, res) => {
 });
 
 const respond = asyncHandler(async (req, res) => {
-  const data = await service.respondToCollaboration(req.user.id, req.params.id, req.body.action);
+  const data = await service.respondToCollaboration(req.user.id, req.params.id, req.body.action, { note: req.body.note });
   return success(res, { message: `Request ${data.status.toLowerCase()}`, data });
 });
 

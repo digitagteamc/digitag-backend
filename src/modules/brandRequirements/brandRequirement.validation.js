@@ -38,6 +38,17 @@ const updateRequirementSchema = Joi.object({
   reopen: Joi.boolean().optional(),
 }).min(1);
 
+const responsesQuery = Joi.object({
+  tab: Joi.string().valid('new', 'saved', 'hired', 'declined').optional(),
+  sort: Joi.string().valid('match', 'quote', 'followers', 'rating', 'newest').optional(),
+});
+const responseParams = Joi.object({ id: Joi.string().uuid().required(), collabId: Joi.string().uuid().required() });
+const saveBody = Joi.object({ saved: Joi.boolean().required() });
+const declineRemainingBody = Joi.object({
+  note: Joi.string().trim().max(300).allow('', null).optional(),
+  includeSaved: Joi.boolean().optional(),
+});
+
 const inviteOptionsQuery = Joi.object({ userId: Joi.string().uuid().required() });
 const inviteBody = Joi.object({ userId: Joi.string().uuid().required() });
 
@@ -47,8 +58,10 @@ const listQuery = Joi.object({
   // Paid Collabs niche chip — matched against title, brief, category and brand industry.
   niche: Joi.string().trim().max(50).optional(),
   sort: Joi.string().valid('best', 'newest', 'pay').optional(),
+  // GET /mine dashboard filter.
+  status: Joi.string().valid('active', 'closed', 'done').optional(),
   page: Joi.number().integer().min(1).optional(),
   limit: Joi.number().integer().min(1).max(100).optional(),
 }).unknown(true);
 
-module.exports = { createRequirementSchema, updateRequirementSchema, listQuery, inviteOptionsQuery, inviteBody };
+module.exports = { responsesQuery, responseParams, saveBody, declineRemainingBody, createRequirementSchema, updateRequirementSchema, listQuery, inviteOptionsQuery, inviteBody };

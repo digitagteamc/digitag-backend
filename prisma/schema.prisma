@@ -581,6 +581,12 @@ model Collaboration {
   respondedAt DateTime?
   // Last "you have unanswered responses" reminder sent to the campaign owner.
   ownerRemindedAt DateTime?
+  // Campaign responses: owner's "Save for later" (still PENDING, set aside to compare).
+  ownerSavedAt    DateTime?
+  // Included in (or notified instantly instead of) the owner's daily digest.
+  ownerDigestedAt DateTime?
+  // Optional note the owner sent with a decline.
+  responseNote    String?
   createdAt   DateTime            @default(now())
   updatedAt   DateTime            @updatedAt
 

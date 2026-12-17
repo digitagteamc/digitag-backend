@@ -4,6 +4,7 @@ const MESSAGES = require('../../constants/messages');
 const STATUS = require('../../constants/statusCodes');
 const service = require('./brandRequirement.service');
 const invites = require('./campaignInvite.service');
+const responses = require('./campaignResponses.service');
 
 const create = asyncHandler(async (req, res) => {
   const data = await service.createRequirement(req.user, req.body);
@@ -25,6 +26,21 @@ const getById = asyncHandler(async (req, res) => {
   return success(res, { message: MESSAGES.GENERIC.FETCHED, data });
 });
 
+const listResponses = asyncHandler(async (req, res) => {
+  const data = await responses.listResponses(req.user, req.params.id, req.query);
+  return success(res, { message: MESSAGES.GENERIC.FETCHED, data });
+});
+
+const saveResponse = asyncHandler(async (req, res) => {
+  const data = await responses.setSaved(req.user, req.params.id, req.params.collabId, req.body.saved);
+  return success(res, { message: req.body.saved ? 'Saved for later' : 'Removed from saved', data });
+});
+
+const declineRemaining = asyncHandler(async (req, res) => {
+  const data = await responses.declineRemaining(req.user, req.params.id, req.body);
+  return success(res, { message: 'Remaining responses declined', data });
+});
+
 const update = asyncHandler(async (req, res) => {
   const data = await service.updateRequirement(req.user, req.params.id, req.body);
   return success(res, { message: 'Campaign updated', data });
@@ -40,4 +56,4 @@ const invite = asyncHandler(async (req, res) => {
   return success(res, { statusCode: STATUS.CREATED, message: 'Invite sent', data });
 });
 
-module.exports = { update, create, listMine, listOpen, getById, inviteOptions, invite };
+module.exports = { listResponses, saveResponse, declineRemaining, update, create, listMine, listOpen, getById, inviteOptions, invite };

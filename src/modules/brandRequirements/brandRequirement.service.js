@@ -197,9 +197,12 @@ async function updateRequirement(user, id, data) {
 
 async function listMyRequirements(user, query = {}) {
   const { page, limit, skip, take } = parsePagination(query);
-  const where = { userId: user.id, role: user.role, isActive: true };
-  if (query.targetType === 'AGENCIES') where.requirementTarget = 'AGENCIES';
-  else if (query.targetType === 'CREATORS') where.AND = [creatorTargetWhere];
+  const baseWhere = { userId: user.id, role: user.role, isActive: true };
+  if (query.targetType === 'AGENCIES') baseWhere.requirementTarget = 'AGENCIES';
+  else if (query.targetType === 'CREATORS') baseWhere.AND = [creatorTargetWhere];
+  // Dashboard filter: active / closed / done.
+  const STATUS_FILTER = { active: 'OPEN', closed: 'CLOSED', done: 'COMPLETED' };
+  const where = STATUS_FILTER[query.status] ? { ...baseWhere, status: STATUS_FILTER[query.status] } : baseWhere;
 
   const [posts, total] = await Promise.all([
     prisma.post.findMany({
@@ -211,10 +214,78 @@ async function listMyRequirements(user, query = {}) {
     }),
     prisma.post.count({ where }),
   ]);
-  const filled = await filledCounts(posts.map((p) => p.id));
+  const ids = posts.map((p) => p.id);
+  const [filled, stats, summary] = await Promise.all([
+    filledCounts(ids),
+    campaignStats(ids),
+    page === 1 ? ownerSummary(baseWhere) : Promise.resolve(undefined),
+  ]);
   return {
-    items: posts.map((p) => shapeRequirement(p, { pitchCount: p._count.collaborations, filledCount: filled.get(p.id) })),
-    meta: buildPaginationMeta({ total, page, limit }),
+    items: posts.map((p) => ({
+      ...shapeRequirement(p, { pitchCount: p._count.collaborations, filledCount: filled.get(p.id) }),
+      ...(stats.get(p.id) || EMPTY_STATS),
+    })),
+    meta: { ...buildPaginationMeta({ total, page, limit }), ...(summary ? { summary } : {}) },
+  };
+}
+
+const EMPTY_STATS = { newCount: 0, savedCount: 0, hiredCount: 0, declinedCount: 0, avgQuote: null };
+
+/** Per campaign: responses by state + average quote (for the card and stats strip). */
+async function campaignStats(postIds) {
+  const out = new Map();
+  if (!postIds.length) return out;
+  const [byStatus, saved, quotes] = await Promise.all([
+    prisma.collaboration.groupBy({ by: ['postId', 'status'], where: { postId: { in: postIds } }, _count: { _all: true } }),
+    prisma.collaboration.groupBy({
+      by: ['postId'],
+      where: { postId: { in: postIds }, status: 'PENDING', ownerSavedAt: { not: null } },
+      _count: { _all: true },
+    }),
+    prisma.collaboration.groupBy({
+      by: ['postId'],
+      where: { postId: { in: postIds }, quoteAmount: { not: null }, status: { not: 'CANCELLED' } },
+      _avg: { quoteAmount: true },
+    }),
+  ]);
+  const get = (id) => {
+    if (!out.has(id)) out.set(id, { ...EMPTY_STATS });
+    return out.get(id);
+  };
+  for (const r of byStatus) {
+    const s = get(r.postId);
+    if (r.status === 'PENDING') s.newCount += r._count._all;
+    else if (r.status === 'ACCEPTED' || r.status === 'COMPLETED') s.hiredCount += r._count._all;
+    else if (r.status === 'DECLINED') s.declinedCount += r._count._all;
+  }
+  for (const r of saved) {
+    const s = get(r.postId);
+    s.savedCount = r._count._all;
+    s.newCount = Math.max(s.newCount - r._count._all, 0); // "new" = pending and not set aside
+  }
+  for (const r of quotes) get(r.postId).avgQuote = r._avg.quoteAmount != null ? Math.round(r._avg.quoteAmount) : null;
+  return out;
+}
+
+/** Dashboard header across all my campaigns. */
+async function ownerSummary(baseWhere) {
+  const now = new Date();
+  const soon = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
+  const mine = { post: baseWhere };
+  const [live, closingSoon, waiting, hired, byStatus] = await Promise.all([
+    prisma.post.count({ where: { ...baseWhere, status: 'OPEN' } }),
+    prisma.post.count({ where: { ...baseWhere, status: 'OPEN', expiresAt: { gt: now, lte: soon } } }),
+    prisma.collaboration.count({ where: { ...mine, status: 'PENDING', ownerSavedAt: null } }),
+    prisma.collaboration.count({ where: { ...mine, status: { in: ['ACCEPTED', 'COMPLETED'] } } }),
+    prisma.post.groupBy({ by: ['status'], where: baseWhere, _count: { _all: true } }),
+  ]);
+  const counts = Object.fromEntries(byStatus.map((r) => [r.status, r._count._all]));
+  return {
+    live,
+    closingSoon,
+    newResponses: waiting,
+    hired,
+    byStatus: { active: counts.OPEN || 0, closed: counts.CLOSED || 0, done: counts.COMPLETED || 0 },
   };
 }
 

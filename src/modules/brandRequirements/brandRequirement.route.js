@@ -14,6 +14,11 @@ const router = Router();
 router.get('/invite-options', authenticate, authorize(...COMPANY_ROLES), validateRequest({ query: schemas.inviteOptionsQuery }), controller.inviteOptions);
 router.post('/:id/invites', authenticate, authorize(...COMPANY_ROLES), validateRequest({ params: idParam, body: schemas.inviteBody }), controller.invite);
 
+// Owner's responses screen: tabs + sort, save for later, decline the rest.
+router.get('/:id/responses', authenticate, authorize(...COMPANY_ROLES), validateRequest({ params: idParam, query: schemas.responsesQuery }), controller.listResponses);
+router.patch('/:id/responses/:collabId/save', authenticate, authorize(...COMPANY_ROLES), validateRequest({ params: schemas.responseParams, body: schemas.saveBody }), controller.saveResponse);
+router.post('/:id/responses/decline-remaining', authenticate, authorize(...COMPANY_ROLES), validateRequest({ params: idParam, body: schemas.declineRemainingBody }), controller.declineRemaining);
+
 router.get('/mine', authenticate, authorize(...COMPANY_ROLES), validateRequest({ query: schemas.listQuery }), controller.listMine);
 
 // "Opportunities For You" — Creator/Freelancer browsing open brand requirements.

@@ -62,6 +62,7 @@ function shapeCollab(collab) {
     message: collab.message,
     quoteAmount: collab.quoteAmount ?? null,
     sampleLinks: collab.sampleLinks || [],
+    responseNote: collab.responseNote ?? null,
     status: collab.status,
     respondedAt: collab.respondedAt,
     createdAt: collab.createdAt,
@@ -195,6 +196,13 @@ async function createCollaboration(
   }
 
   const senderName = displayName(collab.sender);
+  // Campaign responses: the first one on each campaign is pushed right away;
+  // the rest go into the owner's 10 AM daily digest (jobs/campaignDigest.js).
+  if (isCompanyRole(receiver.role) && collab.postId) {
+    const earlier = await prisma.collaboration.count({ where: { postId: collab.postId, id: { not: collab.id } } });
+    if (earlier > 0) return shapeCollab(collab);
+    await prisma.collaboration.update({ where: { id: collab.id }, data: { ownerDigestedAt: new Date() } });
+  }
   await push.sendToUser(receiverId, (t) =>
     push.notificationMessage(
       t,
@@ -229,7 +237,7 @@ async function listCollaborations(userId, { direction = 'incoming', status, requ
   return items.map((c) => ({ ...shapeCollab(c), myReview: reviews.get(c.id) || null }));
 }
 
-async function respondToCollaboration(userId, collabId, action) {
+async function respondToCollaboration(userId, collabId, action, { note = null } = {}) {
   const collab = await prisma.collaboration.findUnique({ where: { id: collabId } });
   if (!collab) throw ApiError.notFound('Collaboration request not found');
 
@@ -298,7 +306,11 @@ async function respondToCollaboration(userId, collabId, action) {
   const updated = await prisma.$transaction(async (tx) => {
     const updatedCollab = await tx.collaboration.update({
       where: { id: collabId },
-      data: { status: nextStatus, respondedAt: new Date() },
+      data: {
+        status: nextStatus,
+        respondedAt: new Date(),
+        ...(nextStatus === 'DECLINED' && note?.trim() ? { responseNote: note.trim() } : {}),
+      },
       include: { sender: userInclude, receiver: userInclude, post: postInclude },
     });
 
@@ -338,7 +350,7 @@ async function respondToCollaboration(userId, collabId, action) {
     ? responderIsAgency
       ? `${responderName} shortlisted you. The TeamC team will contact you with the next steps.`
       : `${responderName} accepted your collaboration request`
-    : `${responderName} declined your collaboration request`;
+    : `${responderName} declined your collaboration request${note?.trim() ? `: "${note.trim()}"` : ''}`;
   await push.sendToUser(updated.senderId, (t) =>
     push.notificationMessage(
       t,
