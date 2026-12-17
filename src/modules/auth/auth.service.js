@@ -19,7 +19,7 @@ const { roleProfile } = require('../../utils/userHelpers');
  */
 
 async function buildProfileMap(user) {
-    if (!user) return { CREATOR: false, FREELANCER: false, BRAND: false };
+    if (!user) return { CREATOR: false, FREELANCER: false, BRAND: false, AGENCY: false };
     const query = user.accountId
         ? { accountId: user.accountId }
         : { mobileNumber: user.mobileNumber };
@@ -31,6 +31,8 @@ async function buildProfileMap(user) {
         CREATOR: Boolean(allUsers.find(u => u.role === 'CREATOR' && u.creatorProfile && u.creatorProfile.name)),
         FREELANCER: Boolean(allUsers.find(u => u.role === 'FREELANCER' && u.freelancerProfile && u.freelancerProfile.name)),
         BRAND: Boolean(allUsers.find(u => u.role === 'BRAND' && u.brandProfile && u.brandProfile.name)),
+        // Agencies keep their company profile in the same BrandProfile table.
+        AGENCY: Boolean(allUsers.find(u => u.role === 'AGENCY' && u.brandProfile && u.brandProfile.name)),
     };
 }
 
@@ -370,8 +372,8 @@ async function getMe(userId) {
  * for that role under the same Account, and issue tokens for it.
  */
 async function switchRole(userId, role) {
-    if (role !== ROLES.CREATOR && role !== ROLES.FREELANCER && role !== ROLES.BRAND) {
-        throw ApiError.badRequest('Role must be CREATOR, FREELANCER or BRAND');
+    if (role !== ROLES.CREATOR && role !== ROLES.FREELANCER && role !== ROLES.BRAND && role !== ROLES.AGENCY) {
+        throw ApiError.badRequest('Role must be CREATOR, FREELANCER, BRAND or AGENCY');
     }
     
     const currentUser = await prisma.user.findUnique({

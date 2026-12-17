@@ -6,11 +6,11 @@ const { authenticate } = require('../../middlewares/authMiddleware');
 const { authorize } = require('../../middlewares/roleMiddleware');
 const { validateRequest } = require('../../middlewares/validateMiddleware');
 const { idParam } = require('../../validations/common.validation');
-const { ROLES } = require('../../constants/roles');
+const { ROLES, COMPANY_ROLES } = require('../../constants/roles');
 
 const router = Router();
 
-router.get('/mine', authenticate, authorize(ROLES.BRAND), validateRequest({ query: schemas.listQuery }), controller.listMine);
+router.get('/mine', authenticate, authorize(...COMPANY_ROLES), validateRequest({ query: schemas.listQuery }), controller.listMine);
 
 // "Opportunities For You" — Creator/Freelancer browsing open brand requirements.
 router.get(
@@ -24,7 +24,7 @@ router.get(
 router.get(
   '/:id',
   authenticate,
-  authorize(ROLES.CREATOR, ROLES.FREELANCER, ROLES.BRAND),
+  authorize(ROLES.CREATOR, ROLES.FREELANCER, ...COMPANY_ROLES),
   validateRequest({ params: idParam }),
   controller.getById,
 );
@@ -32,7 +32,7 @@ router.get(
 router.post(
   '/',
   authenticate,
-  authorize(ROLES.BRAND),
+  authorize(...COMPANY_ROLES),
   validateRequest({ body: schemas.createRequirementSchema }),
   controller.create,
 );

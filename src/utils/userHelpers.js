@@ -30,13 +30,13 @@ async function syncPremiumStatus(userId, isPremium) {
  *  have selected creatorProfile / freelancerProfile / brandProfile. */
 function roleProfile(user) {
   if (!user) return null;
-  if (user.role === 'BRAND') return user.brandProfile || null;
+  if (user.role === 'BRAND' || user.role === 'AGENCY') return user.brandProfile || null;
   if (user.role === 'FREELANCER') return user.freelancerProfile || null;
   if (user.role === 'CREATOR') return user.creatorProfile || null;
   return user.creatorProfile || user.freelancerProfile || user.brandProfile || null;
 }
 
-/** Display name for notifications etc. (brand name for Brands). */
+/** Display name for notifications etc. (company name for Brands / Agencies). */
 function displayName(user, fallback = 'Someone') {
   return roleProfile(user)?.name
     || user?.creatorProfile?.name

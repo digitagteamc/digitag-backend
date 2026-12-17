@@ -1,7 +1,7 @@
 const { prisma } = require('../../config/db');
 const { ApiError } = require('../../utils/apiResponse');
 const MESSAGES = require('../../constants/messages');
-const { ROLES } = require('../../constants/roles');
+const { ROLES, isCompanyRole } = require('../../constants/roles');
 const { parsePagination, buildPaginationMeta } = require('../../utils/pagination');
 const s3UploadService = require('../../services/s3/s3Upload.service');
 const push = require('../../services/push/push.service');
@@ -90,7 +90,7 @@ function buildPostInclude() {
 // them when the brand ticked "freelancer required". Non-brand posts don't use
 // targetRoles at all (OPPOSITE_FEED_ROLE decides their audience).
 function normalizeTargetRoles(role, targetRoles) {
-  if (role !== ROLES.BRAND) return [];
+  if (!isCompanyRole(role)) return [];
   const set = new Set([ROLES.CREATOR]);
   if (Array.isArray(targetRoles) && targetRoles.includes(ROLES.FREELANCER)) set.add(ROLES.FREELANCER);
   return [...set];
@@ -126,7 +126,7 @@ async function resolveCategoryMap(posts) {
 function shapeOwner(user, postRole, categoryMap = new Map()) {
   if (!user) return null;
   const role = postRole || user.role;
-  if (role === ROLES.BRAND) {
+  if (isCompanyRole(role)) {
     const bp = user.brandProfile;
     return {
       id: user.id, role, name: bp?.name || null, profilePicture: bp?.profilePicture || null,
@@ -201,7 +201,7 @@ function boostHoursToExpiresAt(boostHours) {
 }
 
 async function createPost(user, data) {
-  if (user.role === ROLES.BRAND) await assertApprovedBrand(user.id);
+  if (isCompanyRole(user.role)) await assertApprovedBrand(user.id);
   const post = await prisma.post.create({
     data: {
       userId: user.id,
@@ -217,9 +217,9 @@ async function createPost(user, data) {
       imageUrls: Array.isArray(data.imageUrls) ? data.imageUrls : [],
       imageKeys: Array.isArray(data.imageKeys) ? data.imageKeys : [],
       expiresAt: boostHoursToExpiresAt(data.boostHours),
-      title: user.role === ROLES.BRAND ? data.title || null : null,
+      title: isCompanyRole(user.role) ? data.title || null : null,
       targetRoles: normalizeTargetRoles(user.role, data.freelancerRequired ? [ROLES.FREELANCER] : data.targetRoles),
-      ...(user.role === ROLES.BRAND ? requirementFields(data) : {}),
+      ...(isCompanyRole(user.role) ? requirementFields(data) : {}),
     },
     include: buildPostInclude(),
   });
@@ -317,7 +317,7 @@ async function createPost(user, data) {
             );
           }
         }
-      } else if (user.role === ROLES.BRAND) {
+      } else if (isCompanyRole(user.role)) {
         // Brand requirement: reaches every Creator, plus every Freelancer only
         // when the brand asked for freelancers too (post.targetRoles).
         const audience = await prisma.user.findMany({
@@ -386,7 +386,7 @@ async function updatePost(user, id, data) {
   const { boostHours, targetRoles, title, freelancerRequired, ...rest } = data;
   const updateData = boostHours !== undefined ? { ...rest, expiresAt: boostHoursToExpiresAt(boostHours) } : rest;
   if (rest.budget !== undefined) Object.assign(updateData, parseBudget(rest.budget));
-  if (existing.role === ROLES.BRAND) {
+  if (isCompanyRole(existing.role)) {
     if (freelancerRequired !== undefined) {
       updateData.targetRoles = normalizeTargetRoles(existing.role, freelancerRequired ? [ROLES.FREELANCER] : []);
     } else if (targetRoles !== undefined) {

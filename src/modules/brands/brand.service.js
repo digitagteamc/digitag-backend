@@ -1,7 +1,7 @@
 const { prisma } = require('../../config/db');
 const { ApiError } = require('../../utils/apiResponse');
 const MESSAGES = require('../../constants/messages');
-const { ROLES } = require('../../constants/roles');
+const { ROLES, COMPANY_ROLES, isCompanyRole } = require('../../constants/roles');
 const { parsePagination, buildPaginationMeta } = require('../../utils/pagination');
 const { generateTagId } = require('../../utils/generateTagId');
 const { ensureUserTag } = require('../../utils/generateUserTag');
@@ -22,7 +22,7 @@ const { buildPostInclude, shapePost, resolveCategoryMap, notExpiredWhere } = req
 async function ensureBrandUser(userId) {
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) throw ApiError.notFound('User not found');
-  if (user.role !== ROLES.BRAND) throw ApiError.forbidden(MESSAGES.PROFILE.ROLE_MISMATCH);
+  if (!isCompanyRole(user.role)) throw ApiError.forbidden(MESSAGES.PROFILE.ROLE_MISMATCH);
   return user;
 }
 
@@ -63,10 +63,10 @@ async function createProfile(userId, data) {
   if (!clean.pan) clean.pan = panFromGstin(clean.gstin);
   await ensureEmailUsable(userId, clean.email, user.accountId);
 
-  const tagId = await generateTagId({ role: ROLES.BRAND, model: 'brandProfile' });
+  const tagId = await generateTagId({ role: user.role, model: 'brandProfile' });
   const profile = await prisma.brandProfile.create({ data: { ...clean, userId, tagId, approvalStatus: 'PENDING' } });
 
-  await ensureUserTag({ userId, role: ROLES.BRAND, location: clean.city, language: clean.language }).catch(() => {});
+  await ensureUserTag({ userId, role: user.role, location: clean.city, language: clean.language }).catch(() => {});
   await userService.recomputeProfileCompletion(userId);
   return profile;
 }
@@ -197,6 +197,24 @@ function withDisplayFields(profile) {
   };
 }
 
+/** Agency Home: approved brands on Digitag, newest first. Public card fields only. */
+async function listBrandDirectory(query = {}) {
+  const { skip, take, page, limit } = parsePagination(query);
+  const where = { approvalStatus: 'APPROVED', user: { role: ROLES.BRAND, status: 'ACTIVE' } };
+  if (query.search) {
+    where.OR = [
+      { name: { contains: query.search, mode: 'insensitive' } },
+      { industry: { contains: query.search, mode: 'insensitive' } },
+      { city: { contains: query.search, mode: 'insensitive' } },
+    ];
+  }
+  const [rows, total] = await Promise.all([
+    prisma.brandProfile.findMany({ where, orderBy: { createdAt: 'desc' }, skip, take, select: publicBrandSelect }),
+    prisma.brandProfile.count({ where }),
+  ]);
+  return { items: rows.map(withDisplayFields), meta: buildPaginationMeta({ total, page, limit }) };
+}
+
 async function getMyProfile(userId) {
   await ensureBrandUser(userId);
   const profile = await prisma.brandProfile.findUnique({ where: { userId } });
@@ -320,7 +338,7 @@ async function listRequirements(user, query = {}) {
   const { skip, take, page, limit } = parsePagination(query);
 
   const where = {
-    role: ROLES.BRAND,
+    role: { in: COMPANY_ROLES },
     targetRoles: { has: user.role },
     isActive: true,
     isHidden: false,
@@ -523,6 +541,7 @@ module.exports = {
   updateProfile,
   getMyProfile,
   getPublicProfile,
+  listBrandDirectory,
   getApprovalStatus,
   getHome,
   listYoutubeChannels,

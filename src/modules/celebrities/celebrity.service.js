@@ -1,6 +1,6 @@
 const { prisma } = require('../../config/db');
 const { ApiError } = require('../../utils/apiResponse');
-const { ROLES } = require('../../constants/roles');
+const { ROLES, isCompanyRole } = require('../../constants/roles');
 const { assertApprovedBrand } = require('../brands/brandApproval');
 const { parsePagination, buildPaginationMeta } = require('../../utils/pagination');
 const push = require('../../services/push/push.service');
@@ -38,12 +38,13 @@ async function assertCanAct(user, { forRequest = false } = {}) {
     [ROLES.CREATOR]: () => prisma.creatorProfile.findUnique({ where: { userId: user.id }, select: { name: true } }),
     [ROLES.FREELANCER]: () => prisma.freelancerProfile.findUnique({ where: { userId: user.id }, select: { name: true } }),
     [ROLES.BRAND]: () => prisma.brandProfile.findUnique({ where: { userId: user.id }, select: { name: true } }),
+    [ROLES.AGENCY]: () => prisma.brandProfile.findUnique({ where: { userId: user.id }, select: { name: true } }),
   }[user.role];
   const profile = profileOf ? await profileOf() : null;
   if (!profile || !profile.name) {
     throw ApiError.forbidden('Complete your profile first', { code: 'PROFILE_INCOMPLETE' });
   }
-  if (forRequest && user.role === ROLES.BRAND) await assertApprovedBrand(user.id);
+  if (forRequest && isCompanyRole(user.role)) await assertApprovedBrand(user.id);
 }
 
 // ── Follow ────────────────────────────────────────────────────────────────

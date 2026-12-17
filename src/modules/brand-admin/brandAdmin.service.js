@@ -48,11 +48,13 @@ const brandSelect = {
   id: true, userId: true, name: true, email: true, pan: true, gstin: true, city: true, state: true,
   website: true, industry: true, tagId: true, approvalStatus: true, rejectionReason: true,
   reviewedAt: true, reviewedBy: true, createdAt: true,
-  user: { select: { id: true, mobileNumber: true, countryCode: true, createdAt: true } },
+  user: { select: { id: true, role: true, mobileNumber: true, countryCode: true, createdAt: true } },
 };
 
+// Agencies keep their company profile in BrandProfile too, so this list holds
+// both; ?role=BRAND|AGENCY narrows it, and each row carries user.role.
 function listBrands(query = {}) {
-  const where = { user: { status: { not: 'DELETED' } } };
+  const where = { user: { status: { not: 'DELETED' }, ...(query.role ? { role: query.role } : {}) } };
   if (query.status) where.approvalStatus = query.status;
   if (query.search) {
     where.OR = [
@@ -73,8 +75,12 @@ async function getBrand(id) {
 }
 
 async function reviewBrand(admin, id, decision, reason = null) {
-  const brand = await prisma.brandProfile.findUnique({ where: { id }, select: { id: true, userId: true, name: true, approvalStatus: true } });
+  const brand = await prisma.brandProfile.findUnique({
+    where: { id },
+    select: { id: true, userId: true, name: true, approvalStatus: true, user: { select: { role: true } } },
+  });
   if (!brand) throw ApiError.notFound('Brand not found');
+  const isAgency = brand.user?.role === 'AGENCY';
   if (brand.approvalStatus !== 'PENDING') {
     throw ApiError.conflict(`This brand is already ${brand.approvalStatus.toLowerCase()}`);
   }
@@ -91,11 +97,14 @@ async function reviewBrand(admin, id, decision, reason = null) {
   });
   if (count === 0) throw ApiError.conflict('This brand was just reviewed by another admin');
 
-  await logActivity(admin, decision === 'APPROVED' ? 'Approved brand' : 'Rejected brand', brand.name || id);
+  const kind = isAgency ? 'agency' : 'brand';
+  await logActivity(admin, decision === 'APPROVED' ? `Approved ${kind}` : `Rejected ${kind}`, brand.name || id);
 
   const copy = decision === 'APPROVED'
-    ? { title: 'Brand approved 🎉', body: `${brand.name || 'Your brand'} is verified. You can now post requirements and send ad requests.` }
-    : { title: 'Brand registration not approved', body: reason || 'Please review your details and resubmit.' };
+    ? isAgency
+      ? { title: 'Agency approved 🎉', body: `${brand.name || 'Your agency'} is verified. You can now post campaigns.` }
+      : { title: 'Brand approved 🎉', body: `${brand.name || 'Your brand'} is verified. You can now post requirements and send ad requests.` }
+    : { title: isAgency ? 'Agency registration not approved' : 'Brand registration not approved', body: reason || 'Please review your details and resubmit.' };
   push
     .sendToUser(brand.userId, (t) =>
       push.notificationMessage(t, { type: decision === 'APPROVED' ? 'BRAND_APPROVED' : 'BRAND_REJECTED' }, copy),

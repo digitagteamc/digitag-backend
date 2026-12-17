@@ -4,6 +4,7 @@ const cache = require('../../services/cache/cache.service');
 const push = require('../../services/push/push.service');
 const { assertNotBlocked, isBlockedBetween } = require('../blocks/block.service');
 const { roleProfile, displayName } = require('../../utils/userHelpers');
+const { assertNoAgencyContact } = require('../brands/agencyContact');
 
 const CONVERSATIONS_TTL = 30; // seconds
 
@@ -245,6 +246,8 @@ async function sendMessage(userId, conversationId, content, imageUrl = null, rep
   if (conv.participantAId !== userId && conv.participantBId !== userId) {
     throw ApiError.forbidden('Not a participant in this conversation');
   }
+  // Agencies never chat in the app (they go through TeamC).
+  await assertNoAgencyContact(conv.participantAId, conv.participantBId);
   // Product rule: chat is open only while the collaboration is ACCEPTED.
   // Completing it closes messaging (and calls) — history stays readable, and
   // a fresh collab between the same pair re-opens the chat because accepting
@@ -418,6 +421,7 @@ async function deleteMessage(userId, conversationId, messageId) {
 async function openConversationWith(userId, otherUserId) {
   if (userId === otherUserId) throw ApiError.badRequest('Cannot converse with yourself');
   await assertNotBlocked(userId, otherUserId);
+  await assertNoAgencyContact(userId, otherUserId);
 
   const pair = orderedPair(userId, otherUserId);
   const existing = await prisma.conversation.findUnique({

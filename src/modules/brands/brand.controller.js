@@ -69,6 +69,11 @@ const adTypes = asyncHandler(async (req, res) => {
   return success(res, { message: MESSAGES.GENERIC.FETCHED, data });
 });
 
+const directory = asyncHandler(async (req, res) => {
+  const { items, meta } = await service.listBrandDirectory(req.query);
+  return success(res, { message: MESSAGES.GENERIC.FETCHED, data: items, meta });
+});
+
 const publicProfile = asyncHandler(async (req, res) => {
   const data = await service.getPublicProfile(req.params.id);
   return success(res, { message: MESSAGES.PROFILE.FETCHED, data });
@@ -84,6 +89,7 @@ module.exports = {
   youtubeChannels,
   adTypes,
   publicProfile,
+  directory,
   myPosts,
   applicants,
   requirements,

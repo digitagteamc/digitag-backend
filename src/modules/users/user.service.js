@@ -1,6 +1,6 @@
 const { prisma } = require('../../config/db');
 const { ApiError } = require('../../utils/apiResponse');
-const { ROLES } = require('../../constants/roles');
+const { ROLES, isCompanyRole } = require('../../constants/roles');
 const categoryService = require('../categories/category.service');
 
 async function getUserIdByTag(tagId) {
@@ -218,7 +218,7 @@ async function recomputeProfileCompletion(userId) {
 
   const profile = user.role === ROLES.CREATOR
     ? user.creatorProfile
-    : user.role === ROLES.BRAND ? user.brandProfile : user.freelancerProfile;
+    : isCompanyRole(user.role) ? user.brandProfile : user.freelancerProfile;
   // A profile counts as complete once the user has given a name. Category is
   // optional at signup; selectors can populate it later without re-gating the UX.
   const isCompleted = Boolean(profile && profile.name);

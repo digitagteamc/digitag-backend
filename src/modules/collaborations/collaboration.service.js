@@ -1,8 +1,9 @@
 const { prisma } = require('../../config/db');
 const { ApiError } = require('../../utils/apiResponse');
-const { COLLAB_TARGET_ROLES, ROLES } = require('../../constants/roles');
+const { COLLAB_TARGET_ROLES, ROLES, isCompanyRole } = require('../../constants/roles');
 const { displayName } = require('../../utils/userHelpers');
 const { assertApprovedBrand } = require('../brands/brandApproval');
+const { agencyContactError } = require('../brands/agencyContact');
 const push = require('../../services/push/push.service');
 const { assertNotBlocked } = require('../blocks/block.service');
 
@@ -55,7 +56,7 @@ function shapeCollab(collab) {
     senderId: collab.senderId,
     receiverId: collab.receiverId,
     postId: collab.postId,
-    requirementId: collab.post?.role === 'BRAND' ? collab.postId : null,
+    requirementId: isCompanyRole(collab.post?.role) ? collab.postId : null,
     message: collab.message,
     quoteAmount: collab.quoteAmount ?? null,
     sampleLinks: collab.sampleLinks || [],
@@ -89,8 +90,10 @@ async function createCollaboration(
   if (senderId === receiverId) {
     throw ApiError.badRequest('You cannot send a collaboration request to yourself');
   }
+  // Agencies reach people only through the TeamC team, never by request.
+  if (senderRole === ROLES.AGENCY) throw agencyContactError();
   await assertNotBlocked(senderId, receiverId);
-  if (senderRole === ROLES.BRAND) await assertApprovedBrand(senderId);
+  if (isCompanyRole(senderRole)) await assertApprovedBrand(senderId);
 
   const quota = await getCollabRequestQuota(senderId);
   if (quota.limit !== null && quota.used >= quota.limit) {
@@ -106,10 +109,12 @@ async function createCollaboration(
   if (!allowedReceiverRoles.includes(receiver.role)) {
     throw ApiError.forbidden('You can only collaborate with users of a different role');
   }
-  // Brands are reached only through the "Collab" button on one of their
-  // requirement posts — never a blind profile-level request.
-  if (receiver.role === ROLES.BRAND && !postId) {
-    throw ApiError.badRequest('Pick one of the brand\'s posts to collaborate on');
+  // Brands and Agencies are reached only through the "Collab" / "Interested"
+  // button on one of their campaign posts — never a blind profile-level request.
+  if (isCompanyRole(receiver.role) && !postId) {
+    throw ApiError.badRequest(receiver.role === ROLES.AGENCY
+      ? 'Pick one of the agency\'s campaigns to respond to'
+      : 'Pick one of the brand\'s posts to collaborate on');
   }
 
   if (postId) {
@@ -123,8 +128,8 @@ async function createCollaboration(
     // collaborated on it.
     if (post.status === 'COMPLETED') throw ApiError.conflict('This collaboration opportunity has already been filled');
     if (post.status === 'CLOSED') throw ApiError.notFound('Post not found');
-    if (post.role === ROLES.BRAND && !post.targetRoles.includes(senderRole)) {
-      throw ApiError.forbidden('This brand requirement is not open to your role');
+    if (isCompanyRole(post.role) && !post.targetRoles.includes(senderRole)) {
+      throw ApiError.forbidden('This requirement is not open to your role');
     }
   }
 
@@ -219,10 +224,10 @@ async function respondToCollaboration(userId, collabId, action) {
       where: { id: { in: [collab.senderId, collab.receiverId] } },
       select: { id: true, role: true },
     });
-    const hasBrand = parties.some((p) => p.role === ROLES.BRAND);
+    const hasBrand = parties.some((p) => isCompanyRole(p.role));
     const callerRole = parties.find((p) => p.id === userId)?.role;
-    if (hasBrand && callerRole !== ROLES.BRAND) {
-      throw ApiError.forbidden('Only the Brand can mark this collaboration as complete');
+    if (hasBrand && !isCompanyRole(callerRole)) {
+      throw ApiError.forbidden('Only the Brand or Agency can mark this collaboration as complete');
     }
     if (!hasBrand && callerRole !== ROLES.CREATOR) {
       throw ApiError.forbidden('Only a Creator can mark collaboration as complete');
@@ -252,9 +257,13 @@ async function respondToCollaboration(userId, collabId, action) {
   }
 
   if (collab.receiverId !== userId) throw ApiError.forbidden('Only the recipient can respond');
+  // An Agency "accepting" a response shortlists that person: no chat is opened
+  // (agencies talk to people only through TeamC), so skip the conversation.
+  let responderIsAgency = false;
   if (action === 'ACCEPT') {
     const me = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
-    if (me?.role === ROLES.BRAND) await assertApprovedBrand(userId);
+    if (isCompanyRole(me?.role)) await assertApprovedBrand(userId);
+    responderIsAgency = me?.role === ROLES.AGENCY;
   }
   if (collab.status !== 'PENDING') {
     throw ApiError.badRequest(`Request is already ${collab.status.toLowerCase()}`);
@@ -270,7 +279,7 @@ async function respondToCollaboration(userId, collabId, action) {
       include: { sender: userInclude, receiver: userInclude, post: postInclude },
     });
 
-    if (nextStatus === 'ACCEPTED') {
+    if (nextStatus === 'ACCEPTED' && !responderIsAgency) {
       const pair = orderedPair(collab.senderId, collab.receiverId);
       const existingConv = await tx.conversation.findUnique({
         where: {
@@ -300,13 +309,15 @@ async function respondToCollaboration(userId, collabId, action) {
 
   const responderName = displayName(updated.receiver);
   const notifBody = nextStatus === 'ACCEPTED'
-    ? `${responderName} accepted your collaboration request`
+    ? responderIsAgency
+      ? `${responderName} shortlisted you. The TeamC team will contact you with the next steps.`
+      : `${responderName} accepted your collaboration request`
     : `${responderName} declined your collaboration request`;
   await push.sendToUser(updated.senderId, (t) =>
     push.notificationMessage(
       t,
       { type: nextStatus === 'ACCEPTED' ? 'COLLAB_ACCEPTED' : 'COLLAB_DECLINED', collabId: updated.id },
-      { title: nextStatus === 'ACCEPTED' ? 'Collaboration Accepted!' : 'Collaboration Declined', body: notifBody },
+      { title: nextStatus === 'ACCEPTED' ? (responderIsAgency ? 'You were shortlisted!' : 'Collaboration Accepted!') : 'Collaboration Declined', body: notifBody },
     ),
   );
 

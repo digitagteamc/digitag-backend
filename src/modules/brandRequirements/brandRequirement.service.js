@@ -1,6 +1,6 @@
 const { prisma } = require('../../config/db');
 const { ApiError } = require('../../utils/apiResponse');
-const { ROLES } = require('../../constants/roles');
+const { ROLES, COMPANY_ROLES, isCompanyRole } = require('../../constants/roles');
 const { parsePagination, buildPaginationMeta } = require('../../utils/pagination');
 const postService = require('../posts/post.service');
 const categoryService = require('../categories/category.service');
@@ -126,7 +126,7 @@ function matchScore(checks) {
 // ---------------------------------------------------------------------------
 
 async function createRequirement(user, data) {
-  if (user.role !== ROLES.BRAND) throw ApiError.forbidden('Only brand accounts can post a requirement');
+  if (!isCompanyRole(user.role)) throw ApiError.forbidden('Only brand and agency accounts can post a requirement');
   const post = await postService.createPost(user, {
     description: data.message || '',
     title: data.title || null,
@@ -146,7 +146,7 @@ async function createRequirement(user, data) {
 
 async function listMyRequirements(user, query = {}) {
   const { page, limit, skip, take } = parsePagination(query);
-  const where = { userId: user.id, role: ROLES.BRAND, isActive: true };
+  const where = { userId: user.id, role: user.role, isActive: true };
   if (query.targetType === 'AGENCIES') where.requirementTarget = 'AGENCIES';
   else if (query.targetType === 'CREATORS') where.AND = [creatorTargetWhere];
 
@@ -171,7 +171,7 @@ async function listMyRequirements(user, query = {}) {
 async function openRequirementsWhere(user, query) {
   const and = [{ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }];
   const where = {
-    role: ROLES.BRAND,
+    role: { in: COMPANY_ROLES },
     status: 'OPEN',
     isActive: true,
     isHidden: false,
@@ -288,7 +288,7 @@ async function listOpenRequirements(user, query = {}) {
 /** Detail — counts a view unless the posting brand is looking at its own. */
 async function getRequirementById(user, id) {
   const post = await prisma.post.findUnique({ where: { id }, include: { user: brandUserSelect } });
-  if (!post || !post.isActive || post.role !== ROLES.BRAND) throw ApiError.notFound('Requirement not found');
+  if (!post || !post.isActive || !isCompanyRole(post.role)) throw ApiError.notFound('Requirement not found');
 
   const isOwner = post.userId === user.id;
   if (!isOwner) {

@@ -6,46 +6,46 @@ const { authenticate } = require('../../middlewares/authMiddleware');
 const { authorize } = require('../../middlewares/roleMiddleware');
 const { validateRequest } = require('../../middlewares/validateMiddleware');
 const { idParam } = require('../../validations/common.validation');
-const { ROLES } = require('../../constants/roles');
+const { ROLES, COMPANY_ROLES } = require('../../constants/roles');
 
 const router = Router();
 
-// Profile (Brand only). A brand's public card is served by GET /users/:id.
-router.get('/profile/me', authenticate, authorize(ROLES.BRAND), controller.me);
+// Profile (Brand and Agency: both keep a company profile in BrandProfile). A brand's public card is served by GET /users/:id.
+router.get('/profile/me', authenticate, authorize(...COMPANY_ROLES), controller.me);
 router.post(
   '/profile',
   authenticate,
-  authorize(ROLES.BRAND),
+  authorize(...COMPANY_ROLES),
   validateRequest({ body: schemas.createBrandProfileSchema }),
   controller.createProfile,
 );
 router.put(
   '/profile',
   authenticate,
-  authorize(ROLES.BRAND),
+  authorize(...COMPANY_ROLES),
   validateRequest({ body: schemas.updateBrandProfileSchema }),
   controller.updateProfile,
 );
 
 // Pending-approval screen polls this after Brand Registration.
-router.get('/status', authenticate, authorize(ROLES.BRAND), controller.status);
-router.get('/me/status', authenticate, authorize(ROLES.BRAND), controller.status);
-router.get('/dashboard', authenticate, authorize(ROLES.BRAND), controller.dashboard);
+router.get('/status', authenticate, authorize(...COMPANY_ROLES), controller.status);
+router.get('/me/status', authenticate, authorize(...COMPANY_ROLES), controller.status);
+router.get('/dashboard', authenticate, authorize(...COMPANY_ROLES), controller.dashboard);
 router.get(
   '/analytics',
   authenticate,
-  authorize(ROLES.BRAND),
+  authorize(...COMPANY_ROLES),
   validateRequest({ query: schemas.analyticsQuery }),
   controller.analytics,
 );
 
 // Brand Home tab: Top YouTube Channels, Ad Types, Celebrities (admin-managed).
 // Browsing is open to pending brands too — only acting on it needs approval.
-router.get('/home', authenticate, authorize(ROLES.BRAND), controller.home);
+router.get('/home', authenticate, authorize(...COMPANY_ROLES), controller.home);
 router.get(
   '/celebrities',
   authenticate,
-  authorize(ROLES.BRAND),
+  authorize(...COMPANY_ROLES),
   validateRequest({ query: schemas.listQuery }),
   controller.celebrities,
 );
@@ -55,14 +55,14 @@ router.get(
 router.get(
   '/posts',
   authenticate,
-  authorize(ROLES.BRAND),
+  authorize(...COMPANY_ROLES),
   validateRequest({ query: schemas.myPostsQuery }),
   controller.myPosts,
 );
 router.get(
   '/posts/:id/applicants',
   authenticate,
-  authorize(ROLES.BRAND),
+  authorize(...COMPANY_ROLES),
   validateRequest({ params: idParam, query: schemas.applicantsQuery }),
   controller.applicants,
 );
@@ -74,6 +74,15 @@ router.get(
   authorize(ROLES.CREATOR, ROLES.FREELANCER),
   validateRequest({ query: schemas.requirementsQuery }),
   controller.requirements,
+);
+
+// Agency Home: approved brands on Digitag (agencies reach them through TeamC).
+router.get(
+  '/directory',
+  authenticate,
+  authorize(ROLES.AGENCY),
+  validateRequest({ query: schemas.listQuery }),
+  controller.directory,
 );
 
 // Public brand card. Keep last so it doesn't shadow the fixed paths above.

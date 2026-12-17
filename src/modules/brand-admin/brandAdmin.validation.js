@@ -10,6 +10,7 @@ const searchQuery = pagination.keys({
 // ---- Brands
 const brandListQuery = searchQuery.keys({
   status: Joi.string().valid('PENDING', 'APPROVED', 'REJECTED').optional(),
+  role: Joi.string().valid('BRAND', 'AGENCY').optional(),
 });
 const rejectBrand = Joi.object({
   reason: Joi.string().trim().max(500).allow('', null).optional(),

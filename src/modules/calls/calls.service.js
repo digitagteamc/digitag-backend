@@ -7,6 +7,7 @@ const push = require('../../services/push/push.service');
 const voip = require('../../services/push/voip.service');
 const { assertNotBlocked } = require('../blocks/block.service');
 const { displayName } = require('../../utils/userHelpers');
+const { assertNoAgencyContact } = require('../brands/agencyContact');
 
 const TOKEN_EXPIRY_SECONDS = 3600;
 
@@ -29,6 +30,8 @@ function generateAgoraToken(channelName) {
 async function initiateCall(callerId, calleeId) {
   if (callerId === calleeId) throw ApiError.badRequest('Cannot call yourself');
   await assertNotBlocked(callerId, calleeId);
+  // Agencies never call or get called in the app (they go through TeamC).
+  await assertNoAgencyContact(callerId, calleeId);
 
   // Same product rule as messaging: contact is open only while a collaboration
   // is ACCEPTED — completing it closes calls too. Enforced here, not just in
