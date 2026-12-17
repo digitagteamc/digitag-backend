@@ -343,10 +343,15 @@ async function listOpenRequirements(user, query = {}) {
 /** Detail — counts a view unless the posting brand is looking at its own. */
 async function getRequirementById(user, id) {
   const post = await prisma.post.findUnique({ where: { id }, include: { user: brandUserSelect } });
-  if (!post || !post.isActive || !isCompanyRole(post.role)) throw ApiError.notFound('Requirement not found');
+  if (!post || !isCompanyRole(post.role)) throw ApiError.notFound('Requirement not found');
 
   const isOwner = post.userId === user.id;
-  if (!isOwner) {
+  // People hired on it keep access to the brief + images, even once it's closed or deleted.
+  const isHired = !isOwner && (await prisma.collaboration.count({
+    where: { postId: id, senderId: user.id, status: { in: ['ACCEPTED', 'COMPLETED'] } },
+  })) > 0;
+  if (!post.isActive && !isOwner && !isHired) throw ApiError.notFound('Requirement not found');
+  if (!isOwner && !isHired) {
     if (post.isHidden || post.status === 'CLOSED' || !post.targetRoles.includes(user.role)) {
       throw ApiError.notFound('Requirement not found');
     }
@@ -375,6 +380,8 @@ async function getRequirementById(user, id) {
     brandRating: ratings.get(post.userId) || null,
     requirements: checks,
     matchScore: isOwner ? null : matchScore(checks),
+    // The brand deleted it; only the owner and people hired on it still get here.
+    removed: !post.isActive,
   };
 }
 

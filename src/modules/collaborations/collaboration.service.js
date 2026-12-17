@@ -273,6 +273,8 @@ async function respondToCollaboration(userId, collabId, action) {
         { title: 'Collaboration Completed', body: `${completerName} marked your collaboration as complete` },
       ),
     );
+    // Lazy require: post.service is heavy and this path is rare.
+    require('../posts/post.service').releaseDeletedCampaignImages(updated.postId).catch(() => {});
 
     return shapeCollab(updated);
   }

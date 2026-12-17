@@ -559,12 +559,31 @@ async function deletePost(user, id) {
   });
   if (isCompanyRole(existing.role)) await declinePendingApplicants(existing, 'deleted');
 
-  // imageKeys covers multi-image portfolio posts; imageKey is only checked
-  // as a fallback for older rows that predate the array field.
-  const keysToDelete = existing.imageKeys?.length ? existing.imageKeys : (existing.imageKey ? [existing.imageKey] : []);
-  await Promise.all(keysToDelete.map((key) => s3UploadService.deleteObject(key)));
+  // Campaign images stay while anyone hired on it is still working (they can
+  // still open the campaign brief) — released when the last collab completes.
+  const stillWorking = isCompanyRole(existing.role)
+    && (await prisma.collaboration.count({ where: { postId: id, status: 'ACCEPTED' } })) > 0;
+  if (!stillWorking) await deletePostImages(existing);
 
   await invalidateAllFeeds();
+}
+
+// imageKeys covers multi-image portfolio posts; imageKey is only checked
+// as a fallback for older rows that predate the array field.
+async function deletePostImages(post) {
+  const keys = post.imageKeys?.length ? post.imageKeys : (post.imageKey ? [post.imageKey] : []);
+  if (!keys.length) return;
+  await Promise.all(keys.map((key) => s3UploadService.deleteObject(key)));
+  await prisma.post.update({ where: { id: post.id }, data: { imageUrl: null, imageKey: null, imageUrls: [], imageKeys: [] } });
+}
+
+/** A deleted campaign's last active collab just finished — its images can go now. */
+async function releaseDeletedCampaignImages(postId) {
+  if (!postId) return;
+  const post = await prisma.post.findUnique({ where: { id: postId } });
+  if (!post || post.isActive || !isCompanyRole(post.role)) return;
+  const stillWorking = await prisma.collaboration.count({ where: { postId, status: 'ACCEPTED' } });
+  if (!stillWorking) await deletePostImages(post);
 }
 
 async function getPostById(id, viewerId) {
@@ -679,4 +698,5 @@ module.exports = {
   updatePostStatus,
   campaignDeadline,
   declinePendingApplicants,
+  releaseDeletedCampaignImages,
 };
