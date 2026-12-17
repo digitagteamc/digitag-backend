@@ -10,6 +10,10 @@ const { ROLES, COMPANY_ROLES } = require('../../constants/roles');
 
 const router = Router();
 
+// "Invite to campaign" from a profile: my live campaigns marked for that person, then send.
+router.get('/invite-options', authenticate, authorize(...COMPANY_ROLES), validateRequest({ query: schemas.inviteOptionsQuery }), controller.inviteOptions);
+router.post('/:id/invites', authenticate, authorize(...COMPANY_ROLES), validateRequest({ params: idParam, body: schemas.inviteBody }), controller.invite);
+
 router.get('/mine', authenticate, authorize(...COMPANY_ROLES), validateRequest({ query: schemas.listQuery }), controller.listMine);
 
 // "Opportunities For You" — Creator/Freelancer browsing open brand requirements.

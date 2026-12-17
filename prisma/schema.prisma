@@ -206,6 +206,8 @@ model User {
   // createPost). Separate from pushNotificationsEnabled since this is much
   // higher-volume than collab-based notifications and needs its own off switch.
   notifyCategoryPosts         Boolean    @default(true)
+  // Public media-kit page (thedigitag.ai/u/<tagId>). Creators / Freelancers can turn it off.
+  mediaKitPublic              Boolean    @default(true)
   preferredLanguage           String     @default("English") // stored preference; UI copy itself is English-only today
   createdAt                   DateTime   @default(now())
   updatedAt                   DateTime   @updatedAt
@@ -464,6 +466,7 @@ model Post {
 
   user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   collaborations Collaboration[]
+  campaignInvites CampaignInvite[]
   savedBy        SavedPost[]
 
   @@index([role])
@@ -573,6 +576,8 @@ model Collaboration {
   sampleLinks String[]            @default([])
   status      CollaborationStatus @default(PENDING)
   respondedAt DateTime?
+  // Last "you have unanswered responses" reminder sent to the campaign owner.
+  ownerRemindedAt DateTime?
   createdAt   DateTime            @default(now())
   updatedAt   DateTime            @updatedAt
 
@@ -581,6 +586,7 @@ model Collaboration {
   post         Post?         @relation(fields: [postId], references: [id], onDelete: SetNull)
   conversation Conversation?
   agencyIntro  AgencyIntro?
+  reviews      CollabReview[]
 
   @@unique([senderId, receiverId, postId])
   // Per-requirement lookups: "View Responses", filled-spot counts.
@@ -1394,4 +1400,43 @@ model AgencyIntro {
   collaboration Collaboration @relation(fields: [collaborationId], references: [id], onDelete: Cascade)
 
   @@index([status, createdAt])
+}
+
+// -------------------------
+// Campaign invites + collab reviews
+// -------------------------
+
+// A Brand / Agency invited a Creator / Freelancer to apply to one of its live campaigns.
+model CampaignInvite {
+  id        String   @id @default(uuid())
+  postId    String
+  inviterId String
+  inviteeId String
+  // "Closes tomorrow" reminder already sent (invited but not yet applied).
+  remindedAt DateTime?
+  createdAt DateTime @default(now())
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, inviteeId])
+  @@index([inviteeId, createdAt])
+  @@index([inviterId, createdAt])
+}
+
+// 1–5 stars both sides leave once a collaboration is COMPLETED.
+model CollabReview {
+  id              String   @id @default(uuid())
+  collaborationId String
+  reviewerId      String
+  revieweeId      String
+  rating          Int
+  comment         String?
+  isHidden        Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  collaboration Collaboration @relation(fields: [collaborationId], references: [id], onDelete: Cascade)
+
+  @@unique([collaborationId, reviewerId])
+  @@index([revieweeId, isHidden])
 }

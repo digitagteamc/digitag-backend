@@ -26,6 +26,7 @@ async function runExclusive(key, fn, { timeoutMs }) {
 const JOB_LOCKS = {
   SEND_SCHEDULED_BROADCASTS: 726001,
   PRUNE_REFRESH_TOKENS: 726002,
+  CAMPAIGN_HOUSEKEEPING: 726003,
 };
 
 module.exports = { runExclusive, JOB_LOCKS };

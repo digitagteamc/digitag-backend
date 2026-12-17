@@ -5,6 +5,7 @@ const { displayName } = require('../../utils/userHelpers');
 const { assertApprovedBrand } = require('../brands/brandApproval');
 const { agencyContactError } = require('../brands/agencyContact');
 const agencyIntros = require('../brands/agencyIntro.service');
+const { myReviewsFor } = require('../reviews/review.service');
 const push = require('../../services/push/push.service');
 const { assertNotBlocked } = require('../blocks/block.service');
 
@@ -209,7 +210,9 @@ async function listCollaborations(userId, { direction = 'incoming', status, requ
     orderBy: { createdAt: 'desc' },
     include: { sender: userInclude, receiver: userInclude, post: postInclude },
   });
-  return items.map(shapeCollab);
+  // My rating on completed ones, so My Collabs can show "Rate" or "You rated ★4".
+  const reviews = await myReviewsFor(userId, items.filter((c) => c.status === 'COMPLETED').map((c) => c.id));
+  return items.map((c) => ({ ...shapeCollab(c), myReview: reviews.get(c.id) || null }));
 }
 
 async function respondToCollaboration(userId, collabId, action) {

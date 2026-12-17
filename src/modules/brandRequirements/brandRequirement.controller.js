@@ -3,6 +3,7 @@ const { success } = require('../../utils/apiResponse');
 const MESSAGES = require('../../constants/messages');
 const STATUS = require('../../constants/statusCodes');
 const service = require('./brandRequirement.service');
+const invites = require('./campaignInvite.service');
 
 const create = asyncHandler(async (req, res) => {
   const data = await service.createRequirement(req.user, req.body);
@@ -24,4 +25,14 @@ const getById = asyncHandler(async (req, res) => {
   return success(res, { message: MESSAGES.GENERIC.FETCHED, data });
 });
 
-module.exports = { create, listMine, listOpen, getById };
+const inviteOptions = asyncHandler(async (req, res) => {
+  const data = await invites.inviteOptions(req.user, req.query.userId);
+  return success(res, { message: MESSAGES.GENERIC.FETCHED, data });
+});
+
+const invite = asyncHandler(async (req, res) => {
+  const data = await invites.inviteToCampaign(req.user, req.params.id, req.body.userId);
+  return success(res, { statusCode: STATUS.CREATED, message: 'Invite sent', data });
+});
+
+module.exports = { create, listMine, listOpen, getById, inviteOptions, invite };

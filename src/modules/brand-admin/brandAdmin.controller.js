@@ -4,6 +4,7 @@ const MESSAGES = require('../../constants/messages');
 const STATUS = require('../../constants/statusCodes');
 const service = require('./brandAdmin.service');
 const agencyIntros = require('../brands/agencyIntro.service');
+const reviews = require('../reviews/review.service');
 
 const YOUTUBE = { type: 'YOUTUBE' };
 
@@ -19,6 +20,11 @@ module.exports = {
   listAgencyIntros: paged((req) => agencyIntros.listIntros(req.query)),
   updateAgencyIntro: asyncHandler(async (req, res) =>
     ok(res, await agencyIntros.updateIntro(req.admin, req.params.id, req.body), 'Intro updated')),
+
+  // Collab reviews — moderation
+  listReviews: paged((req) => reviews.adminListReviews(req.query)),
+  setReviewHidden: asyncHandler(async (req, res) =>
+    ok(res, await reviews.adminSetHidden(req.admin, req.params.id, req.body.isHidden), 'Review updated')),
 
   // Brands
   listBrands: paged((req) => service.listBrands(req.query)),

@@ -206,6 +206,16 @@ function boostHoursToExpiresAt(boostHours) {
  * campaign's category. If nobody matches (or there's no category), it falls back to
  * everyone in those roles so a campaign is never posted to silence.
  */
+/** End of the chosen day in IST (23:59:59 +05:30), or null. */
+function campaignDeadline(applyBy) {
+  if (!applyBy) return null;
+  const d = new Date(applyBy);
+  if (Number.isNaN(d.getTime())) return null;
+  const ist = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
+  const day = ist.toISOString().slice(0, 10);
+  return new Date(`${day}T23:59:59.000+05:30`);
+}
+
 async function campaignAudience(post) {
   const baseUser = { status: 'ACTIVE', notifyCategoryPosts: true, pushNotificationsEnabled: true };
   const roles = post.targetRoles || [];
@@ -252,7 +262,8 @@ async function createPost(user, data) {
       imageKey: data.imageKey || null,
       imageUrls: Array.isArray(data.imageUrls) ? data.imageUrls : [],
       imageKeys: Array.isArray(data.imageKeys) ? data.imageKeys : [],
-      expiresAt: boostHoursToExpiresAt(data.boostHours),
+      // Brand / Agency campaigns: expiresAt is the "applications close on" deadline.
+      expiresAt: isCompanyRole(user.role) ? campaignDeadline(data.applyBy) : boostHoursToExpiresAt(data.boostHours),
       title: isCompanyRole(user.role) ? data.title || null : null,
       targetRoles: normalizeTargetRoles(user.role, data.freelancerRequired ? [ROLES.FREELANCER] : data.targetRoles),
       ...(isCompanyRole(user.role) ? requirementFields(data) : {}),

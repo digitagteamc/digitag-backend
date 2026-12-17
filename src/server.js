@@ -8,12 +8,14 @@ const { connectDb, disconnectDb } = require('./config/db');
 const cache = require('./services/cache/cache.service');
 const { schedulePruneRefreshTokens } = require('./jobs/pruneRefreshTokens');
 const { scheduleSendBroadcasts } = require('./jobs/sendScheduledBroadcasts');
+const { scheduleCampaignHousekeeping } = require('./jobs/campaignHousekeeping');
 
 async function bootstrap() {
   for (const warning of env.configWarnings) logger.warn(`[config] ${warning}`);
   await connectDb();
   schedulePruneRefreshTokens();
   scheduleSendBroadcasts();
+  scheduleCampaignHousekeeping();
 
   const server = app.listen(env.PORT, () => {
     logger.info(`DigiTag API running on port ${env.PORT} [${env.NODE_ENV}]`);

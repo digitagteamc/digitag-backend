@@ -1,4 +1,5 @@
 const { prisma } = require('../../config/db');
+const reviewService = require('../reviews/review.service');
 const { ApiError } = require('../../utils/apiResponse');
 const { ROLES, isCompanyRole } = require('../../constants/roles');
 const categoryService = require('../categories/category.service');
@@ -43,14 +44,16 @@ async function getPublicProfileByTag(tagId) {
       mobileNumber: true,
       createdAt: true,
       isPremium: true,
+      mediaKitPublic: true,
       category: { select: { id: true, name: true, slug: true } },
       creatorProfile: true,
       freelancerProfile: true,
     },
   });
-  if (!user) throw ApiError.notFound('Profile not found');
+  // mediaKitPublic off = the person hid their public page (Privacy settings).
+  if (!user || !user.mediaKitPublic) throw ApiError.notFound('Profile not found');
 
-  const [followerCount, followingCount, collabCount, instagramAccounts] = await Promise.all([
+  const [followerCount, followingCount, collabCount, instagramAccounts, completedCollabCount, portfolioPosts, reviews] = await Promise.all([
     prisma.follow.count({ where: { followingId: user.id } }),
     prisma.follow.count({ where: { followerId: user.id } }),
     prisma.collaboration.count({
@@ -61,6 +64,15 @@ async function getPublicProfileByTag(tagId) {
       select: { id: true, instagramUsername: true, followers: true, verifiedAt: true },
       orderBy: { verifiedAt: 'asc' },
     }),
+    // Media kit extras: finished work, portfolio photos, stars.
+    prisma.collaboration.count({ where: { status: 'COMPLETED', OR: [{ senderId: user.id }, { receiverId: user.id }] } }),
+    prisma.post.findMany({
+      where: { userId: user.id, isActive: true, isHidden: false, OR: [{ imageUrl: { not: null } }, { imageUrls: { isEmpty: false } }] },
+      orderBy: { createdAt: 'desc' },
+      take: 9,
+      select: { id: true, imageUrl: true, imageUrls: true, description: true, category: true },
+    }),
+    reviewService.listUserReviews(user.id, { page: 1, limit: 3 }),
   ]);
 
   // Same category-UUID-to-name/slug resolution as getUserById.
@@ -88,6 +100,15 @@ async function getPublicProfileByTag(tagId) {
     followingCount,
     collabCount,
     instagramAccounts,
+    completedCollabCount,
+    portfolio: portfolioPosts.map((p) => ({
+      id: p.id,
+      imageUrl: p.imageUrls?.[0] || p.imageUrl,
+      caption: p.description ? p.description.slice(0, 140) : null,
+      category: p.category,
+    })),
+    rating: reviews.meta.summary,
+    recentReviews: reviews.items,
   };
 }
 
@@ -267,6 +288,7 @@ const PRIVACY_FIELDS = {
   pushNotificationsEnabled: true,
   notifyCategoryPosts: true,
   preferredLanguage: true,
+  mediaKitPublic: true,
 };
 
 async function getPrivacySettings(userId) {

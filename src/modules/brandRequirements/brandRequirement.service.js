@@ -1,6 +1,8 @@
 const { prisma } = require('../../config/db');
 const { ApiError } = require('../../utils/apiResponse');
 const { ROLES, COMPANY_ROLES, isCompanyRole } = require('../../constants/roles');
+const { invitedPostIds } = require('./campaignInvite.service');
+const { ratingSummaries } = require('../reviews/review.service');
 const { parsePagination, buildPaginationMeta } = require('../../utils/pagination');
 const postService = require('../posts/post.service');
 const categoryService = require('../categories/category.service');
@@ -47,6 +49,8 @@ function shapeRequirement(post, { pitchCount, filledCount } = {}) {
     visibility: post.visibility,
     message: post.description || null,
     status: post.status === 'OPEN' ? 'ACTIVE' : post.status,
+    // Campaign deadline ("Applications close on"); null = open until closed / filled.
+    applyBy: post.expiresAt ?? null,
     viewCount: post.viewCount,
     ...(pitchCount !== undefined && { pitchCount }),
     createdAt: post.createdAt,
@@ -142,6 +146,7 @@ async function createRequirement(user, data) {
     deliverables: data.deliverables,
     visibility: data.visibility,
     autoInvite: data.autoInvite !== false,
+    applyBy: data.applyBy || null,
   });
   const row = await prisma.post.findUnique({ where: { id: post.id }, include: { user: brandUserSelect } });
   return shapeRequirement(row, { pitchCount: 0, filledCount: 0 });
@@ -266,7 +271,7 @@ async function listOpenRequirements(user, query = {}) {
   ]);
 
   const ids = posts.map((p) => p.id);
-  const [mine, filled] = await Promise.all([
+  const [mine, filled, invited, ratings] = await Promise.all([
     // My own interest in each — so the app shows "Applied" instead of
     // offering a second request the backend would reject as a duplicate.
     ids.length
@@ -276,12 +281,16 @@ async function listOpenRequirements(user, query = {}) {
         })
       : [],
     filledCounts(ids),
+    invitedPostIds(user.id, ids),
+    ratingSummaries(posts.map((p) => p.userId)),
   ]);
   const myStatusByPost = new Map(mine.map((c) => [c.postId, c.status]));
   return {
     items: posts.map((p) => ({
       ...shapeRequirement(p, { filledCount: filled.get(p.id) }),
       myInterestStatus: myStatusByPost.get(p.id) || null,
+      invited: invited.has(p.id),
+      brandRating: ratings.get(p.userId) || null,
       matchScore: matchScore(requirementChecks(p, viewer)),
     })),
     meta: { ...buildPaginationMeta({ total, page, limit }), ...(summary && { summary }) },
@@ -302,7 +311,7 @@ async function getRequirementById(user, id) {
     post.viewCount += 1;
   }
 
-  const [filled, mine, viewer] = await Promise.all([
+  const [filled, mine, viewer, invited, ratings] = await Promise.all([
     filledCounts([id]),
     isOwner
       ? null
@@ -311,12 +320,16 @@ async function getRequirementById(user, id) {
           select: { id: true, status: true, message: true, quoteAmount: true, sampleLinks: true, createdAt: true, updatedAt: true },
         }),
     isOwner ? null : loadViewerProfile(user),
+    isOwner ? new Set() : invitedPostIds(user.id, [id]),
+    ratingSummaries([post.userId]),
   ]);
   const checks = requirementChecks(post, viewer);
   return {
     ...shapeRequirement(post, { filledCount: filled.get(id) }),
     myInterestStatus: mine?.status || null,
     myApplication: mine || null,
+    invited: invited.has(id),
+    brandRating: ratings.get(post.userId) || null,
     requirements: checks,
     matchScore: isOwner ? null : matchScore(checks),
   };

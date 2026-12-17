@@ -22,6 +22,13 @@ const updateAgencyIntro = Joi.object({
   adminNote: Joi.string().trim().max(1000).allow('', null).optional(),
 }).or('status', 'adminNote');
 
+// ---- Collab reviews (moderation)
+const reviewListQuery = pagination.keys({
+  hidden: Joi.boolean().optional(),
+  maxRating: Joi.number().integer().min(1).max(5).optional(),
+});
+const setReviewHidden = Joi.object({ isHidden: Joi.boolean().required() });
+
 const rejectBrand = Joi.object({
   reason: Joi.string().trim().max(500).allow('', null).optional(),
 });
@@ -109,6 +116,8 @@ module.exports = {
   brandListQuery,
   rejectBrand,
   agencyIntroListQuery,
+  reviewListQuery,
+  setReviewHidden,
   updateAgencyIntro,
   createYoutubeChannel,
   updateYoutubeChannel,

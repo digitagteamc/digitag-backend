@@ -25,6 +25,10 @@ router.post('/brands/:id/reject', ...sa, validateRequest({ params: idParam, body
 router.get('/agency-intros', admin, validateRequest({ query: v.agencyIntroListQuery }), c.listAgencyIntros);
 router.patch('/agency-intros/:id', admin, validateRequest({ params: idParam, body: v.updateAgencyIntro }), c.updateAgencyIntro);
 
+// Collab reviews — hide abusive ones (hidden reviews stop counting toward stars)
+router.get('/reviews', admin, validateRequest({ query: v.reviewListQuery }), c.listReviews);
+router.patch('/reviews/:id', admin, validateRequest({ params: idParam, body: v.setReviewHidden }), c.setReviewHidden);
+
 // YouTube channels — Brand Home "Top YouTube Channels"
 router.get('/youtube-channels', admin, validateRequest({ query: v.searchQuery }), c.listYoutubeChannels);
 router.post('/youtube-channels', ...sa, validateRequest({ body: v.createYoutubeChannel }), c.createYoutubeChannel);

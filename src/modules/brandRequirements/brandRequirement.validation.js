@@ -16,7 +16,12 @@ const createRequirementSchema = Joi.object({
   deliverables: Joi.string().trim().max(500).allow('', null).optional(),
   visibility: Joi.string().trim().max(100).allow('', null).optional(),
   message: Joi.string().trim().max(2000).allow('', null).optional(),
+  // "Applications close on" (YYYY-MM-DD or ISO). Closes at the end of that day, IST.
+  applyBy: Joi.date().iso().min('now').max(Date.now() + 90 * 24 * 60 * 60 * 1000).allow(null).optional(),
 });
+
+const inviteOptionsQuery = Joi.object({ userId: Joi.string().uuid().required() });
+const inviteBody = Joi.object({ userId: Joi.string().uuid().required() });
 
 const listQuery = Joi.object({
   targetType: Joi.string().valid('CREATORS', 'AGENCIES').optional(),
@@ -28,4 +33,4 @@ const listQuery = Joi.object({
   limit: Joi.number().integer().min(1).max(100).optional(),
 }).unknown(true);
 
-module.exports = { createRequirementSchema, listQuery };
+module.exports = { createRequirementSchema, listQuery, inviteOptionsQuery, inviteBody };
