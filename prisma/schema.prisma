@@ -1237,6 +1237,10 @@ model AdRequest {
   // Latest message from the channel to the brand (also kept in events).
   channelNote  String?
   respondedAt  DateTime?
+  // Reminder job bookkeeping: last "still waiting" email to the channel, and
+  // when TeamC was alerted that the channel ignored it for 48h+.
+  channelRemindedAt DateTime?
+  escalatedAt       DateTime?
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
 
@@ -1247,6 +1251,7 @@ model AdRequest {
 
   @@index([brandUserId, createdAt])
   @@index([channelId, status, createdAt])
+  @@index([status, createdAt])
 }
 
 model AdRequestItem {

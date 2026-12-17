@@ -169,6 +169,7 @@ async function addNote(channelUser, id, note) {
     }),
     prisma.adRequest.update({ where: { id }, data: { channelNote: note } }),
   ]);
+  adRequestService.notifyBrandOfNote(id, note);
   return getAdRequest(channelUser, id);
 }
 

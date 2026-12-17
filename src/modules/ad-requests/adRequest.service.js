@@ -6,6 +6,10 @@ const push = require('../../services/push/push.service');
 const logger = require('../../utils/logger');
 const { publicChannelSelect } = require('../channels/channel.service');
 const { assertApprovedBrand } = require('../brands/brandApproval');
+const alerts = require('./adRequestAlerts');
+
+// Once a channel has said yes, the brand gets its direct contact to work the deal.
+const BOOKED = ['ACCEPTED', 'IN_PROGRESS', 'COMPLETED'];
 
 // Who may move a request from which status to which. Brands can only pull a
 // request back before the channel has committed to it; everything after that
@@ -137,6 +141,7 @@ async function createAdRequest(user, data) {
     },
     include: detailInclude(),
   });
+  alerts.notifyChannelNewRequest(created.id);
   return shape(created);
 }
 
@@ -155,6 +160,13 @@ async function listMyAdRequests(user, query = {}) {
 async function getMyAdRequest(user, id) {
   const request = await prisma.adRequest.findFirst({ where: { id, brandUserId: user.id }, include: detailInclude() });
   if (!request) throw ApiError.notFound('Ad request not found');
+  if (BOOKED.includes(request.status)) {
+    const contact = await prisma.mediaChannel.findUnique({
+      where: { id: request.channelId },
+      select: { contactEmail: true, contactPhone: true, websiteUrl: true },
+    });
+    request.channel = { ...request.channel, contact };
+  }
   return shape(request);
 }
 
@@ -167,6 +179,7 @@ async function cancelByBrand(user, id, note) {
   const request = await prisma.adRequest.findFirst({ where: { id, brandUserId: user.id }, select: { id: true } });
   if (!request) throw ApiError.notFound('Ad request not found');
   await transition(id, { actor: 'BRAND', actorId: user.id, actorName: await brandName(user.id), toStatus: 'CANCELLED', note });
+  alerts.notifyChannelCancelled(id, note);
   return getMyAdRequest(user, id);
 }
 
@@ -176,6 +189,7 @@ async function addBrandNote(user, id, note) {
   await prisma.adRequestEvent.create({
     data: { requestId: id, actor: 'BRAND', actorId: user.id, actorName: await brandName(user.id), note },
   });
+  alerts.notifyChannelBrandNote(id, note);
   return getMyAdRequest(user, id);
 }
 
@@ -224,8 +238,26 @@ async function transition(requestId, { actor, actorId = null, actorName = null, 
   }
 }
 
+/** Push the brand when the channel writes to them without changing status. */
+async function notifyBrandOfNote(requestId, note) {
+  try {
+    const r = await prisma.adRequest.findUnique({
+      where: { id: requestId },
+      select: { brandUserId: true, status: true, channel: { select: { name: true } } },
+    });
+    if (!r) return;
+    const body = note.length > 120 ? `${note.slice(0, 117)}…` : note;
+    await push.sendToUser(r.brandUserId, (t) =>
+      push.notificationMessage(t, { type: 'AD_REQUEST_UPDATE', adRequestId: requestId, status: r.status }, { title: `${r.channel.name} sent you a message`, body }),
+    );
+  } catch (err) {
+    logger.error('[FCM] ad request note push failed', { err: err.message });
+  }
+}
+
 module.exports = {
   TRANSITIONS,
+  notifyBrandOfNote,
   createAdRequest,
   listMyAdRequests,
   getMyAdRequest,

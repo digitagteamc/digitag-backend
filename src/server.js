@@ -10,6 +10,7 @@ const { schedulePruneRefreshTokens } = require('./jobs/pruneRefreshTokens');
 const { scheduleSendBroadcasts } = require('./jobs/sendScheduledBroadcasts');
 const { scheduleCampaignHousekeeping } = require('./jobs/campaignHousekeeping');
 const { scheduleCampaignDigest } = require('./jobs/campaignDigest');
+const { scheduleAdRequestReminders } = require('./jobs/adRequestReminders');
 
 async function bootstrap() {
   for (const warning of env.configWarnings) logger.warn(`[config] ${warning}`);
@@ -18,6 +19,7 @@ async function bootstrap() {
   scheduleSendBroadcasts();
   scheduleCampaignHousekeeping();
   scheduleCampaignDigest();
+  scheduleAdRequestReminders();
 
   const server = app.listen(env.PORT, () => {
     logger.info(`DigiTag API running on port ${env.PORT} [${env.NODE_ENV}]`);
