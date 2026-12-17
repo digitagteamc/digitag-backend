@@ -117,7 +117,10 @@ const HOME_LIMIT = 10;
 const homeChannelSelect = {
   id: true, name: true, type: true, logoUrl: true, subscriberCount: true, category: true, isVerified: true,
 };
-const homeAdTypeSelect = { id: true, name: true, iconUrl: true, accentColor: true, description: true, sortOrder: true };
+const homeAdTypeSelect = {
+  id: true, name: true, iconUrl: true, accentColor: true, description: true, sortOrder: true,
+  previewVideoUrl: true, previewPosterUrl: true,
+};
 const celebritySelect = {
   id: true, name: true, photoUrl: true, role: true, followerCount: true, isVerified: true, profileUrl: true,
   instagramHandle: true, instagramFollowers: true, youtubeUrl: true, youtubeSubscribers: true,
@@ -129,7 +132,7 @@ const celebritySelect = {
 async function getHome() {
   const [youtubeChannels, adTypes, celebrities] = await Promise.all([
     prisma.mediaChannel.findMany({
-      where: { isActive: true, type: 'YOUTUBE' },
+      where: { isActive: true, approvalStatus: 'APPROVED', type: 'YOUTUBE' },
       orderBy: [{ subscriberCount: 'desc' }, { name: 'asc' }],
       take: HOME_LIMIT,
       select: homeChannelSelect,
@@ -159,7 +162,7 @@ async function listCelebrities(query = {}) {
 
 /** "See all" for Top YouTube Channels. */
 async function listYoutubeChannels(query = {}) {
-  const where = { isActive: true, type: 'YOUTUBE' };
+  const where = { isActive: true, approvalStatus: 'APPROVED', type: 'YOUTUBE' };
   if (query.search) where.name = { contains: query.search, mode: 'insensitive' };
   if (query.category) where.category = { equals: query.category, mode: 'insensitive' };
   return prisma.mediaChannel.findMany({

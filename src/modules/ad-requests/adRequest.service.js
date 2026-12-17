@@ -83,7 +83,7 @@ async function createAdRequest(user, data) {
   const profile = await prisma.brandProfile.findUnique({ where: { userId: user.id }, select: { name: true } });
 
   const channel = await prisma.mediaChannel.findFirst({
-    where: { id: data.channelId, isActive: true },
+    where: { id: data.channelId, isActive: true, approvalStatus: 'APPROVED' },
     select: { id: true, name: true },
   });
   if (!channel) throw ApiError.notFound('Channel not found');

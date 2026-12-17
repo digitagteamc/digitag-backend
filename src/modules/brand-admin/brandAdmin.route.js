@@ -38,6 +38,8 @@ router.patch('/youtube-channels/:id', ...sa, validateRequest({ params: idParam, 
 router.get('/channels', admin, validateRequest({ query: v.channelListQuery }), c.listChannels);
 router.post('/channels', ...sa, validateRequest({ body: v.createChannel }), c.createChannel);
 router.get('/channels/:id', admin, validateRequest({ params: idParam }), c.getChannel);
+router.post('/channels/:id/approve', ...sa, validateRequest({ params: idParam }), c.approveChannel);
+router.post('/channels/:id/reject', ...sa, validateRequest({ params: idParam, body: v.rejectChannel }), c.rejectChannel);
 router.patch('/channels/:id', ...sa, validateRequest({ params: idParam, body: v.updateChannel }), c.updateChannel);
 router.post('/channels/:id/users', ...sa, validateRequest({ params: idParam, body: v.createChannelUser }), c.createChannelUser);
 router.patch(
@@ -46,6 +48,9 @@ router.patch(
   validateRequest({ params: v.channelUserParams, body: v.updateChannelUser }),
   c.updateChannelUser,
 );
+
+// Direct-to-S3 uploads for admin media (ad type preview videos can be large).
+router.post('/media/presign', ...sa, validateRequest({ body: v.presignUpload }), c.presignUpload);
 
 // Ad types — Brand Home "Ad Types"
 router.get('/ad-types', admin, validateRequest({ query: v.searchQuery }), c.listAdTypes);

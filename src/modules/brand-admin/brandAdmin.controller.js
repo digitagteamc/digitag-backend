@@ -35,6 +35,12 @@ module.exports = {
   rejectBrand: asyncHandler(async (req, res) =>
     ok(res, await service.reviewBrand(req.admin, req.params.id, 'REJECTED', req.body.reason), 'Brand rejected')),
 
+  approveChannel: asyncHandler(async (req, res) =>
+    ok(res, await service.reviewChannel(req.admin, req.params.id, 'APPROVED'), 'Channel approved')),
+  rejectChannel: asyncHandler(async (req, res) =>
+    ok(res, await service.reviewChannel(req.admin, req.params.id, 'REJECTED', req.body.reason), 'Channel rejected')),
+  presignUpload: asyncHandler(async (req, res) => ok(res, await service.presignUpload(req.admin, req.body))),
+
   // YouTube channels (Brand Home "Top YouTube Channels")
   listYoutubeChannels: paged((req) => service.listChannels(req.query, YOUTUBE)),
   createYoutubeChannel: asyncHandler(async (req, res) => created(res, await service.createChannel(req.admin, req.body, YOUTUBE))),

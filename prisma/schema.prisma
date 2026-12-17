@@ -128,6 +128,14 @@ enum AdRequestActor {
   SYSTEM
 }
 
+// Self-signed-up channels wait for TeamC before brands can see them.
+// Channels TeamC adds from the admin panel are APPROVED from the start.
+enum ChannelApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 enum ChannelUserRole {
   OWNER
   MANAGER
@@ -1083,6 +1091,11 @@ model MediaChannel {
   contactPhone    String?
   isActive        Boolean     @default(true)
   isVerified      Boolean     @default(false)
+  approvalStatus  ChannelApprovalStatus @default(APPROVED)
+  rejectionReason String?
+  // true when the channel listed itself via the website signup form.
+  selfSignup      Boolean     @default(false)
+  reviewedAt      DateTime?
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
 
@@ -1092,6 +1105,7 @@ model MediaChannel {
   showcases    ChannelShowcase[]
 
   @@index([type, isActive, subscriberCount])
+  @@index([approvalStatus, createdAt])
 }
 
 // Powers the "Ad Types" section on the Brand Home tab (Strip Ad, Banner Ad,
@@ -1104,6 +1118,11 @@ model AdType {
   iconUrl     String?
   accentColor String?
   description String?
+  // Real-footage sample of this ad type (e.g. a strip ad running on a live
+  // show), uploaded by TeamC so brands see what they're buying.
+  previewVideoUrl  String?
+  previewVideoKey  String?
+  previewPosterUrl String?
   isActive    Boolean  @default(true)
   sortOrder   Int      @default(0)
   createdAt   DateTime @default(now())

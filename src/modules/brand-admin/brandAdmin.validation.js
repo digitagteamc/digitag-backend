@@ -64,6 +64,14 @@ const updateChannel = Joi.object({ ...channelFields, type: Joi.string().valid(..
 const channelListQuery = searchQuery.keys({
   type: Joi.string().valid(...CHANNEL_TYPES).optional(),
   isActive: Joi.boolean().optional(),
+  approvalStatus: Joi.string().valid('PENDING', 'APPROVED', 'REJECTED').optional(),
+});
+const rejectChannel = Joi.object({ reason: Joi.string().trim().max(500).allow('', null).optional() });
+// Admin media uploads (ad type preview videos + posters) go straight to S3.
+const presignUpload = Joi.object({
+  originalName: Joi.string().max(255).required(),
+  mimeType: Joi.string().valid('image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/quicktime', 'video/webm').required(),
+  purpose: Joi.string().valid('ad-type-preview').default('ad-type-preview'),
 });
 
 const createChannelUser = Joi.object({
@@ -89,6 +97,9 @@ const adTypeFields = {
   description: Joi.string().trim().max(1000).allow('', null),
   sortOrder: Joi.number().integer(),
   isActive: Joi.boolean(),
+  previewVideoUrl: url.allow('', null),
+  previewVideoKey: Joi.string().trim().max(500).allow('', null),
+  previewPosterUrl: url.allow('', null),
 };
 const createAdType = Joi.object({ ...adTypeFields, name: adTypeFields.name.required() });
 const updateAdType = Joi.object(adTypeFields).min(1);
@@ -124,6 +135,8 @@ module.exports = {
   createChannel,
   updateChannel,
   channelListQuery,
+  rejectChannel,
+  presignUpload,
   createChannelUser,
   updateChannelUser,
   channelUserParams,

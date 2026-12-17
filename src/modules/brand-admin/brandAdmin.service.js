@@ -125,10 +125,13 @@ function listChannels(query = {}, { type } = {}) {
   const t = type || query.type;
   if (t) where.type = t;
   if (query.isActive !== undefined) where.isActive = query.isActive;
+  if (query.approvalStatus) where.approvalStatus = query.approvalStatus;
   if (query.search) where.name = { contains: query.search, mode: 'insensitive' };
   return paginate('mediaChannel', {
     where,
-    orderBy: [{ subscriberCount: 'desc' }, { createdAt: 'desc' }],
+    orderBy: query.approvalStatus === 'PENDING'
+      ? [{ createdAt: 'asc' }]
+      : [{ subscriberCount: 'desc' }, { createdAt: 'desc' }],
     query,
     include: channelListInclude,
   });
@@ -184,6 +187,32 @@ async function updateChannel(admin, id, data, { type } = {}) {
   const channel = await prisma.mediaChannel.update({ where: { id }, data: clean, include: channelListInclude });
   await logActivity(admin, 'Updated channel', existing.name);
   return channel;
+}
+
+/** Approve / reject a self-signed-up channel; emails the channel team. */
+async function reviewChannel(admin, id, status, reason) {
+  const existing = await prisma.mediaChannel.findUnique({ where: { id }, select: { id: true, name: true, approvalStatus: true } });
+  if (!existing) throw ApiError.notFound('Channel not found');
+  const channel = await prisma.mediaChannel.update({
+    where: { id },
+    data: {
+      approvalStatus: status,
+      rejectionReason: status === 'REJECTED' ? (reason || null) : null,
+      reviewedAt: new Date(),
+      // Approved by TeamC = checked, so it gets the verified tick in the app.
+      ...(status === 'APPROVED' ? { isVerified: true, isActive: true } : {}),
+    },
+    include: channelListInclude,
+  });
+  await logActivity(admin, status === 'APPROVED' ? 'Approved channel' : 'Rejected channel', existing.name);
+  if (existing.approvalStatus !== status) {
+    require('../crm/channelSignupAlerts').notifyChannelReviewed(id, status === 'APPROVED');
+  }
+  return channel;
+}
+
+function presignUpload(admin, { originalName, mimeType, purpose }) {
+  return require('../../services/s3/s3Upload.service').getPresignedUploadUrl({ prefix: `admin/${purpose}`, originalName, mimeType });
 }
 
 const channelUserSelect = { id: true, name: true, email: true, role: true, isActive: true, channelId: true, lastLoginAt: true };
@@ -291,6 +320,8 @@ function listAdRequests(query = {}) {
 }
 
 module.exports = {
+  reviewChannel,
+  presignUpload,
   listBrands,
   getBrand,
   reviewBrand,

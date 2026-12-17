@@ -30,7 +30,7 @@ const catalogItemSelect = {
   durationSeconds: true,
   mediaUrl: true,
   sortOrder: true,
-  adType: { select: { id: true, name: true, iconUrl: true, accentColor: true } },
+  adType: { select: { id: true, name: true, iconUrl: true, accentColor: true, previewVideoUrl: true, previewPosterUrl: true } },
 };
 
 // Past brand collaborations the channel entered in the CRM.
@@ -58,7 +58,7 @@ async function adTypeSummaryByChannel(channelIds) {
   });
   const adTypes = await prisma.adType.findMany({
     where: { id: { in: [...new Set(rows.map((r) => r.adTypeId))] } },
-    select: { id: true, name: true, slug: true, sortOrder: true },
+    select: { id: true, name: true, slug: true, sortOrder: true, previewVideoUrl: true, previewPosterUrl: true },
   });
   const adTypeById = new Map(adTypes.map((a) => [a.id, a]));
 
@@ -72,6 +72,8 @@ async function adTypeSummaryByChannel(channelIds) {
       name: adType.name,
       slug: adType.slug,
       sortOrder: adType.sortOrder,
+      previewVideoUrl: adType.previewVideoUrl,
+      previewPosterUrl: adType.previewPosterUrl,
       itemCount: r._count._all,
       startingPrice: r._min.price,
     });
@@ -88,7 +90,7 @@ function startingPrice(adTypes) {
 
 async function listChannels(query = {}) {
   const { skip, take, page, limit } = parsePagination(query);
-  const where = { isActive: true };
+  const where = { isActive: true, approvalStatus: 'APPROVED' };
   if (query.type) where.type = query.type;
   if (query.language) where.languages = { has: query.language };
   if (query.region) where.region = { contains: query.region, mode: 'insensitive' };
@@ -124,7 +126,7 @@ async function listChannels(query = {}) {
 }
 
 async function getChannel(id) {
-  const channel = await prisma.mediaChannel.findFirst({ where: { id, isActive: true }, select: publicChannelSelect });
+  const channel = await prisma.mediaChannel.findFirst({ where: { id, isActive: true, approvalStatus: 'APPROVED' }, select: publicChannelSelect });
   if (!channel) throw ApiError.notFound('Channel not found');
   const [summary, pastCollaborations] = await Promise.all([
     adTypeSummaryByChannel([id]),
@@ -139,7 +141,7 @@ async function getChannel(id) {
 }
 
 async function getCatalog(channelId, { adTypeId } = {}) {
-  const channel = await prisma.mediaChannel.findFirst({ where: { id: channelId, isActive: true }, select: { id: true } });
+  const channel = await prisma.mediaChannel.findFirst({ where: { id: channelId, isActive: true, approvalStatus: 'APPROVED' }, select: { id: true } });
   if (!channel) throw ApiError.notFound('Channel not found');
   const where = { channelId, isActive: true, adType: { isActive: true } };
   if (adTypeId) where.adTypeId = adTypeId;
@@ -154,7 +156,7 @@ async function listAdTypes() {
   return prisma.adType.findMany({
     where: { isActive: true },
     orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-    select: { id: true, name: true, iconUrl: true, accentColor: true, description: true },
+    select: { id: true, name: true, iconUrl: true, accentColor: true, description: true, previewVideoUrl: true, previewPosterUrl: true },
   });
 }
 

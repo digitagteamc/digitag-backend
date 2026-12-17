@@ -43,6 +43,7 @@ const PUBLIC = new Set([
   'GET /api/v1/event-registrations/:ticketCode/qr.png',
   'POST /api/v1/event-registrations/:ticketCode/resend-whatsapp',
   'POST /api/v1/crm/login',
+  'POST /api/v1/crm/signup', // public "List your channel" form; channel stays hidden until TeamC approves
   'POST /api/v1/celebrity-applications/',
 ]);
 

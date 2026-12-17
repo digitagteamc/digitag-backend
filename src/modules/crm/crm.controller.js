@@ -7,6 +7,8 @@ const service = require('./crm.service');
 const ok = (res, data, message = MESSAGES.GENERIC.FETCHED) => success(res, { message, data });
 
 const login = asyncHandler(async (req, res) => ok(res, await service.login(req.body), 'Logged in successfully'));
+const signup = asyncHandler(async (req, res) =>
+  success(res, { statusCode: STATUS.CREATED, message: 'Channel submitted for review', data: await service.signup(req.body) }));
 const me = asyncHandler(async (req, res) => ok(res, await service.getMe(req.channelUser)));
 const changePassword = asyncHandler(async (req, res) => {
   await service.changePassword(req.channelUser, req.body);
@@ -62,6 +64,7 @@ const deleteShowcase = asyncHandler(async (req, res) => {
 const presignUpload = asyncHandler(async (req, res) => ok(res, await service.presignUpload(req.channelUser, req.body)));
 
 module.exports = {
+  signup,
   login, me, changePassword, updateChannel,
   listTeam, createTeamMember, updateTeamMember,
   stats, listAdRequests, getAdRequest, updateAdRequestStatus, addNote,

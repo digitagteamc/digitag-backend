@@ -1,12 +1,33 @@
 const Joi = require('joi');
 const { uuid, email, url, pagination } = require('../../validations/common.validation');
 const { STATUSES } = require('../ad-requests/adRequest.validation');
+const { CHANNEL_TYPES } = require('../channels/channel.validation');
 
 const password = Joi.string().min(8).max(128);
 
 const login = Joi.object({
   email: email.required(),
   password: Joi.string().required(),
+});
+
+// Public "List your channel" form on the website.
+const signup = Joi.object({
+  channel: Joi.object({
+    name: Joi.string().trim().min(2).max(120).required(),
+    type: Joi.string().valid(...CHANNEL_TYPES).default('YOUTUBE'),
+    websiteUrl: url.required(), // YouTube / channel link
+    subscriberCount: Joi.number().integer().min(0).max(5_000_000_000).required(),
+    category: Joi.string().trim().max(100).allow('', null).optional(),
+    languages: Joi.array().items(Joi.string().trim().max(50)).max(20).default([]),
+    region: Joi.string().trim().max(120).allow('', null).optional(),
+    description: Joi.string().trim().max(2000).allow('', null).optional(),
+    contactPhone: Joi.string().trim().min(8).max(20).required(),
+  }).required(),
+  owner: Joi.object({
+    name: Joi.string().trim().min(2).max(100).required(),
+    email: email.required(),
+    password: password.required(),
+  }).required(),
 });
 
 const changePassword = Joi.object({
@@ -116,6 +137,7 @@ const presignUpload = Joi.object({
 
 module.exports = {
   login,
+  signup,
   changePassword,
   updateChannel,
   createTeamMember,

@@ -19,6 +19,13 @@ const loginLimiter = createRateLimiter('crm-login', {
 
 router.post('/login', loginLimiter, validateRequest({ body: v.login }), controller.login);
 
+const signupLimiter = createRateLimiter('crm-signup', {
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  message: { success: false, message: 'Too many sign-up attempts. Try again later.' },
+});
+router.post('/signup', signupLimiter, validateRequest({ body: v.signup }), controller.signup);
+
 router.use(authenticateChannelUser);
 
 // Account + channel profile

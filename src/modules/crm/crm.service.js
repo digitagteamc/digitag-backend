@@ -19,7 +19,7 @@ function signChannelToken(channelUser) {
 const channelSelect = {
   id: true, name: true, slug: true, type: true, description: true, logoUrl: true, languages: true,
   region: true, subscriberCount: true, category: true, websiteUrl: true, contactEmail: true, contactPhone: true,
-  isActive: true, isVerified: true,
+  isActive: true, isVerified: true, approvalStatus: true, rejectionReason: true,
 };
 
 function emptyToNull(data) {
@@ -49,6 +49,47 @@ async function login({ email, password }) {
 
   const updated = await prisma.channelUser.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   return { token: signChannelToken(user), user: shapeChannelUser(updated), channel: user.channel };
+}
+
+/** Self-signup from the website: a PENDING channel (hidden from brands) and
+ *  its OWNER login. They can sign in and set up their rate card right away;
+ *  brands see the channel once TeamC approves it. */
+async function signup({ channel, owner }) {
+  const ownerEmail = owner.email.toLowerCase();
+  const exists = await prisma.channelUser.findUnique({ where: { email: ownerEmail }, select: { id: true } });
+  if (exists) throw ApiError.conflict('An account with this email already exists. Sign in instead.');
+  const dupe = await prisma.mediaChannel.findFirst({
+    where: { websiteUrl: { equals: channel.websiteUrl, mode: 'insensitive' } },
+    select: { id: true },
+  });
+  if (dupe) throw ApiError.conflict('This channel is already listed on DigiTag. Contact support@thedigitag.ai if you manage it.');
+
+  const created = await prisma.mediaChannel.create({
+    data: {
+      ...emptyToNull(channel),
+      slug: await uniqueChannelSlug(channel.name),
+      contactEmail: ownerEmail,
+      approvalStatus: 'PENDING',
+      selfSignup: true,
+      users: {
+        create: { name: owner.name, email: ownerEmail, passwordHash: await bcrypt.hash(owner.password, 12), role: 'OWNER' },
+      },
+    },
+    include: { users: true },
+  });
+  const user = created.users[0];
+  require('./channelSignupAlerts').notifyTeamCNewChannel(created.id);
+  const fresh = await prisma.mediaChannel.findUnique({ where: { id: created.id }, select: channelSelect });
+  return { token: signChannelToken(user), user: shapeChannelUser(user), channel: fresh };
+}
+
+async function uniqueChannelSlug(name) {
+  const root = String(name).toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'channel';
+  for (let i = 1; ; i++) {
+    const slug = i === 1 ? root : `${root}-${i}`;
+    const hit = await prisma.mediaChannel.findUnique({ where: { slug }, select: { id: true } });
+    if (!hit) return slug;
+  }
 }
 
 async function getMe(channelUser) {
@@ -283,6 +324,7 @@ async function presignUpload(channelUser, { originalName, mimeType }) {
 }
 
 module.exports = {
+  signup,
   login,
   getMe,
   changePassword,
