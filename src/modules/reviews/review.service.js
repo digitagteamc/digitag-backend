@@ -59,7 +59,7 @@ async function reviewCollab(user, collaborationId, { rating, comment }) {
       push.notificationMessage(
         t,
         { type: 'NEW_REVIEW', collabId: collaborationId },
-        { title: `${displayName(me) || 'Someone'} rated your collab ${'★'.repeat(rating)}`, body: data.comment || 'Tap to see your reviews.' },
+        { title: `${displayName(me) || 'Someone'} rated your collab ${'★'.repeat(rating)}`, body: data.comment || 'Rate them back from My Collabs.' },
       ),
     ).catch(() => {});
   }
