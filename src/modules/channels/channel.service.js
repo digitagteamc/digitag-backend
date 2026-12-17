@@ -58,7 +58,7 @@ async function adTypeSummaryByChannel(channelIds) {
   });
   const adTypes = await prisma.adType.findMany({
     where: { id: { in: [...new Set(rows.map((r) => r.adTypeId))] } },
-    select: { id: true, name: true, slug: true, sortOrder: true, previewVideoUrl: true, previewPosterUrl: true },
+    select: { id: true, name: true, slug: true, sortOrder: true, description: true, previewVideoUrl: true, previewPosterUrl: true },
   });
   const adTypeById = new Map(adTypes.map((a) => [a.id, a]));
 
@@ -72,6 +72,7 @@ async function adTypeSummaryByChannel(channelIds) {
       name: adType.name,
       slug: adType.slug,
       sortOrder: adType.sortOrder,
+      description: adType.description,
       previewVideoUrl: adType.previewVideoUrl,
       previewPosterUrl: adType.previewPosterUrl,
       itemCount: r._count._all,
