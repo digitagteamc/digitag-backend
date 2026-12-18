@@ -32,7 +32,6 @@ function buildPostInclude() {
       select: {
         id: true,
         role: true,
-        mobileNumber: true,
         isPremium: true,
         // Instagram-verified (DM verification done) — drives the "Verified" posts tab and badge.
         instagramVerifications: { where: { status: 'VERIFIED' }, select: { id: true }, take: 1 },

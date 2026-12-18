@@ -7,7 +7,6 @@ const userInclude = {
   select: {
     id: true,
     role: true,
-    mobileNumber: true,
     isPremium: true,
     creatorProfile: { select: { name: true, profilePicture: true, location: true, bio: true } },
     freelancerProfile: { select: { name: true, profilePicture: true, location: true, bio: true } },

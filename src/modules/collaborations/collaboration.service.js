@@ -14,8 +14,7 @@ const userInclude = {
   select: {
     id: true,
     role: true,
-    mobileNumber: true,
-    fcmToken: true,
+    // No mobileNumber / fcmToken: these objects go to the other party verbatim.
     isPremium: true,
     creatorProfile: { select: { name: true, profilePicture: true, location: true } },
     freelancerProfile: { select: { name: true, profilePicture: true, location: true } },

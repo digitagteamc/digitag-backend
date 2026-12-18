@@ -154,7 +154,10 @@ function buildProfileService({ model, role }) {
     // A deleted/suspended user's profile must 404 for everyone else, same as
     // their posts (post.service.js) and their main profile view (user.service.js).
     if (!profile || profile.user?.status !== 'ACTIVE') throw ApiError.notFound(MESSAGES.PROFILE.NOT_FOUND);
-    return attachInstagramAccounts(profile);
+    // Someone else's profile: their email (and internal storage key) stay private.
+    // eslint-disable-next-line no-unused-vars
+    const { email, profilePictureKey, ...publicProfile } = profile;
+    return attachInstagramAccounts(publicProfile);
   }
 
   return { createProfile, updateProfile, getMyProfile, getProfileById };

@@ -31,8 +31,6 @@ const userInclude = {
     id: true,
     role: true,
     status: true,
-    mobileNumber: true,
-    fcmToken: true,
     lastLoginAt: true,
     lastActiveAt: true,
     showOnlineStatus: true,

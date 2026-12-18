@@ -14,6 +14,15 @@ async function getUserIdByTag(tagId) {
   return { userId: match.userId };
 }
 
+/** Profile columns that must never reach anyone but the owner (full-row
+ *  creatorProfile/freelancerProfile selects would otherwise ship them). */
+function stripPrivateProfileFields(profile) {
+  if (!profile) return profile;
+  // eslint-disable-next-line no-unused-vars
+  const { email, profilePictureKey, ...rest } = profile;
+  return rest;
+}
+
 /** Public, shareable "business card" page — thedigitag.ai/creator/:tag and
  *  /freelancer/:tag, for sending a full profile to someone who doesn't have
  *  (or hasn't opened) the app. Deliberately a separate function from
@@ -94,8 +103,8 @@ async function getPublicProfileByTag(tagId) {
     category: user.category,
     // The one deliberate exception to "never mobileNumber" — see doc comment above.
     mobileNumber: user.role === ROLES.FREELANCER ? user.mobileNumber : null,
-    creatorProfile: attachResolvedCategories(user.creatorProfile),
-    freelancerProfile: attachResolvedCategories(user.freelancerProfile),
+    creatorProfile: stripPrivateProfileFields(attachResolvedCategories(user.creatorProfile)),
+    freelancerProfile: stripPrivateProfileFields(attachResolvedCategories(user.freelancerProfile)),
     followerCount,
     followingCount,
     collabCount,
@@ -221,8 +230,9 @@ async function getUserById(id, viewerId) {
 
   return {
     ...user,
-    creatorProfile: attachResolvedCategories(user.creatorProfile),
-    freelancerProfile: attachResolvedCategories(user.freelancerProfile),
+    // Email is private: only the profile's owner gets it back.
+    creatorProfile: (viewerId === id ? (x) => x : stripPrivateProfileFields)(attachResolvedCategories(user.creatorProfile)),
+    freelancerProfile: (viewerId === id ? (x) => x : stripPrivateProfileFields)(attachResolvedCategories(user.freelancerProfile)),
     followerCount,
     followingCount,
     collabCount,
