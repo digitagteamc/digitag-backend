@@ -4,6 +4,7 @@ const { ApiError } = require('../../utils/apiResponse');
 const { ROLES, isCompanyRole } = require('../../constants/roles');
 const categoryService = require('../categories/category.service');
 const { userInclude, shapeUser } = require('../follows/follow.service');
+const { buildPaginationMeta } = require('../../utils/pagination');
 
 const TARGET_ROLES = [ROLES.CREATOR, ROLES.FREELANCER];
 
@@ -37,11 +38,14 @@ async function ids(viewer) {
   return rows.map((r) => r.targetUserId);
 }
 
-async function list(viewer) {
+async function list(viewer, paging = null) {
   assertCompany(viewer);
+  const where = { ownerId: viewer.id, target: { status: 'ACTIVE' } };
+  const total = paging ? await prisma.shortlist.count({ where }) : null;
   const rows = await prisma.shortlist.findMany({
-    where: { ownerId: viewer.id, target: { status: 'ACTIVE' } },
+    where,
     orderBy: { createdAt: 'desc' },
+    ...(paging ? { skip: paging.skip, take: paging.take } : {}),
     select: {
       createdAt: true,
       target: {
@@ -56,13 +60,14 @@ async function list(viewer) {
   const categoryMap = await categoryService.resolveCategoryMap(
     rows.flatMap((r) => (r.target.creatorProfile || r.target.freelancerProfile)?.categories || []),
   );
-  return rows.map(({ createdAt, target: { instagramVerifications, _count, ...u } }) => ({
+  const items = rows.map(({ createdAt, target: { instagramVerifications, _count, ...u } }) => ({
     ...shapeUser(u, categoryMap),
     isVerified: Boolean(instagramVerifications?.length),
     followerCount: _count.followers,
     postCount: _count.posts,
     shortlistedAt: createdAt,
   }));
+  return paging ? { items, meta: buildPaginationMeta({ total, page: paging.page, limit: paging.limit }) } : items;
 }
 
 module.exports = { add, remove, ids, list };

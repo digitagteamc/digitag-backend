@@ -91,26 +91,40 @@ async function unfollow(followerId, followingId) {
 // when viewing your own. While either side has blocked the other, that
 // person's followers/following stay hidden from the blocked party; the
 // blocker themselves can still browse the blocked user's profile freely.
-async function listFollowing(userId, viewerId) {
-  if (viewerId && viewerId !== userId && (await isBlockedBetween(userId, viewerId))) return [];
-  const rows = await prisma.follow.findMany({
-    // A deleted/suspended account shouldn't keep appearing in someone else's
-    // following/followers list — same status check as everywhere else.
-    where: { followerId: userId, following: { status: 'ACTIVE' } },
-    include: { following: userInclude },
-    orderBy: { createdAt: 'desc' },
-  });
-  return rows.map((r) => shapeUser(r.following));
+async function listFollowing(userId, viewerId, paging = null) {
+  const empty = paging ? { items: [], meta: buildPaginationMeta({ total: 0, page: paging.page, limit: paging.limit }) } : [];
+  if (viewerId && viewerId !== userId && (await isBlockedBetween(userId, viewerId))) return empty;
+  // A deleted/suspended account shouldn't keep appearing in someone else's
+  // following/followers list — same status check as everywhere else.
+  const where = { followerId: userId, following: { status: 'ACTIVE' } };
+  const [rows, total] = await Promise.all([
+    prisma.follow.findMany({
+      where,
+      include: { following: userInclude },
+      orderBy: { createdAt: 'desc' },
+      ...(paging ? { skip: paging.skip, take: paging.take } : {}),
+    }),
+    paging ? prisma.follow.count({ where }) : null,
+  ]);
+  const users = rows.map((r) => shapeUser(r.following));
+  return paging ? { items: users, meta: buildPaginationMeta({ total, page: paging.page, limit: paging.limit }) } : users;
 }
 
-async function listFollowers(userId, viewerId) {
-  if (viewerId && viewerId !== userId && (await isBlockedBetween(userId, viewerId))) return [];
-  const rows = await prisma.follow.findMany({
-    where: { followingId: userId, follower: { status: 'ACTIVE' } },
-    include: { follower: userInclude },
-    orderBy: { createdAt: 'desc' },
-  });
-  return rows.map((r) => shapeUser(r.follower));
+async function listFollowers(userId, viewerId, paging = null) {
+  const empty = paging ? { items: [], meta: buildPaginationMeta({ total: 0, page: paging.page, limit: paging.limit }) } : [];
+  if (viewerId && viewerId !== userId && (await isBlockedBetween(userId, viewerId))) return empty;
+  const where = { followingId: userId, follower: { status: 'ACTIVE' } };
+  const [rows, total] = await Promise.all([
+    prisma.follow.findMany({
+      where,
+      include: { follower: userInclude },
+      orderBy: { createdAt: 'desc' },
+      ...(paging ? { skip: paging.skip, take: paging.take } : {}),
+    }),
+    paging ? prisma.follow.count({ where }) : null,
+  ]);
+  const users = rows.map((r) => shapeUser(r.follower));
+  return paging ? { items: users, meta: buildPaginationMeta({ total, page: paging.page, limit: paging.limit }) } : users;
 }
 
 async function listSuggestions(userId, { page, limit, role, location, categorySlug } = {}) {

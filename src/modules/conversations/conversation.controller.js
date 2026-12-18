@@ -2,9 +2,16 @@ const asyncHandler = require('../../utils/asyncHandler');
 const { success } = require('../../utils/apiResponse');
 const STATUS = require('../../constants/statusCodes');
 const service = require('./conversation.service');
+const { explicitPaging, pageOfArray } = require('../../utils/pagination');
 
 const list = asyncHandler(async (req, res) => {
   const data = await service.listConversations(req.user.id);
+  // Built + cached as one list (unread counts, presence); paged by slicing.
+  const paging = explicitPaging(req);
+  if (paging) {
+    const { items, meta } = pageOfArray(data, paging);
+    return success(res, { message: 'Fetched successfully', data: items, meta });
+  }
   return success(res, { message: 'Fetched successfully', data });
 });
 

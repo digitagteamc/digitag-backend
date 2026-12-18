@@ -161,15 +161,20 @@ async function listCelebrities(query = {}) {
 }
 
 /** "See all" for Top YouTube Channels. */
-async function listYoutubeChannels(query = {}) {
+async function listYoutubeChannels(query = {}, paging = null) {
   const where = { isActive: true, approvalStatus: 'APPROVED', type: 'YOUTUBE' };
   if (query.search) where.name = { contains: query.search, mode: 'insensitive' };
   if (query.category) where.category = { equals: query.category, mode: 'insensitive' };
-  return prisma.mediaChannel.findMany({
-    where,
-    orderBy: [{ subscriberCount: 'desc' }, { name: 'asc' }],
-    select: homeChannelSelect,
-  });
+  const [items, total] = await Promise.all([
+    prisma.mediaChannel.findMany({
+      where,
+      orderBy: [{ subscriberCount: 'desc' }, { name: 'asc' }],
+      select: homeChannelSelect,
+      ...(paging ? { skip: paging.skip, take: paging.take } : {}),
+    }),
+    paging ? prisma.mediaChannel.count({ where }) : null,
+  ]);
+  return paging ? { items, meta: buildPaginationMeta({ total, page: paging.page, limit: paging.limit }) } : items;
 }
 
 async function listAdTypes() {

@@ -2,6 +2,7 @@ const asyncHandler = require('../../utils/asyncHandler');
 const { success } = require('../../utils/apiResponse');
 const STATUS = require('../../constants/statusCodes');
 const service = require('./collaboration.service');
+const { explicitPaging } = require('../../utils/pagination');
 
 const create = asyncHandler(async (req, res) => {
   const data = await service.createCollaboration(req.user.id, req.body, req.user.role);
@@ -9,7 +10,9 @@ const create = asyncHandler(async (req, res) => {
 });
 
 const list = asyncHandler(async (req, res) => {
-  const data = await service.listCollaborations(req.user.id, req.query);
+  const paging = explicitPaging(req);
+  const data = await service.listCollaborations(req.user.id, req.query, paging);
+  if (paging) return success(res, { message: 'Fetched successfully', data: data.items, meta: data.meta });
   return success(res, { message: 'Fetched successfully', data });
 });
 

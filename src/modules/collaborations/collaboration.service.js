@@ -8,6 +8,7 @@ const agencyIntros = require('../brands/agencyIntro.service');
 const { myReviewsFor } = require('../reviews/review.service');
 const push = require('../../services/push/push.service');
 const { assertNotBlocked } = require('../blocks/block.service');
+const { buildPaginationMeta } = require('../../utils/pagination');
 
 const userInclude = {
   select: {
@@ -217,7 +218,7 @@ async function createCollaboration(
   return shapeCollab(collab);
 }
 
-async function listCollaborations(userId, { direction = 'incoming', status, requirementId } = {}) {
+async function listCollaborations(userId, { direction = 'incoming', status, requirementId } = {}, paging = null) {
   const where = {};
   if (direction === 'incoming') where.receiverId = userId;
   else if (direction === 'outgoing') where.senderId = userId;
@@ -227,14 +228,20 @@ async function listCollaborations(userId, { direction = 'incoming', status, requ
   // "View Responses" on one brand requirement (a requirement is a brand post).
   if (requirementId) where.postId = requirementId;
 
-  const items = await prisma.collaboration.findMany({
-    where,
-    orderBy: { createdAt: 'desc' },
-    include: { sender: userInclude, receiver: userInclude, post: postInclude },
-  });
+  const [items, total] = await Promise.all([
+    prisma.collaboration.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      include: { sender: userInclude, receiver: userInclude, post: postInclude },
+      ...(paging ? { skip: paging.skip, take: paging.take } : {}),
+    }),
+    paging ? prisma.collaboration.count({ where }) : null,
+  ]);
   // My rating on completed ones, so My Collabs can show "Rate" or "You rated ★4".
   const reviews = await myReviewsFor(userId, items.filter((c) => c.status === 'COMPLETED').map((c) => c.id));
-  return items.map((c) => ({ ...shapeCollab(c), myReview: reviews.get(c.id) || null }));
+  const shaped = items.map((c) => ({ ...shapeCollab(c), myReview: reviews.get(c.id) || null }));
+  if (!paging) return shaped;
+  return { items: shaped, meta: buildPaginationMeta({ total, page: paging.page, limit: paging.limit }) };
 }
 
 async function respondToCollaboration(userId, collabId, action, { note = null } = {}) {

@@ -146,3 +146,22 @@ describe('cityOf (Creators by location)', () => {
     assert.equal(cityOf(' , Telangana'), null);
   });
 });
+
+describe('opt-in paging (explicitPaging / pageOfArray)', () => {
+  const { explicitPaging, pageOfArray } = require('../../src/utils/pagination');
+  test('returns null when the client sent no page/limit (old app builds get the full list)', () => {
+    assert.equal(explicitPaging({ originalUrl: '/api/v1/follows/followers' }), null);
+    assert.equal(explicitPaging({ originalUrl: '/api/v1/collaborations?direction=all' }), null);
+  });
+  test('reads page/limit from the raw URL and caps the limit', () => {
+    assert.deepEqual(explicitPaging({ originalUrl: '/x?page=3&limit=10' }), { page: 3, limit: 10, skip: 20, take: 10 });
+    assert.equal(explicitPaging({ originalUrl: '/x?limit=5000' }).limit, 100);
+    assert.equal(explicitPaging({ originalUrl: '/x?page=2' }).limit, 20);
+  });
+  test('slices an array into a page with correct meta', () => {
+    const { items, meta } = pageOfArray([1, 2, 3, 4, 5], { page: 2, limit: 2, skip: 2, take: 2 });
+    assert.deepEqual(items, [3, 4]);
+    assert.equal(meta.total, 5);
+    assert.equal(meta.hasNextPage, true);
+  });
+});

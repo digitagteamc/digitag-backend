@@ -3,6 +3,7 @@ const { success } = require('../../utils/apiResponse');
 const MESSAGES = require('../../constants/messages');
 const STATUS = require('../../constants/statusCodes');
 const service = require('./brand.service');
+const { explicitPaging } = require('../../utils/pagination');
 
 const createProfile = asyncHandler(async (req, res) => {
   const data = await service.createProfile(req.user.id, req.body);
@@ -60,7 +61,9 @@ const celebrities = asyncHandler(async (req, res) => {
 });
 
 const youtubeChannels = asyncHandler(async (req, res) => {
-  const data = await service.listYoutubeChannels(req.query);
+  const paging = explicitPaging(req);
+  const data = await service.listYoutubeChannels(req.query, paging);
+  if (paging) return success(res, { message: MESSAGES.GENERIC.FETCHED, data: data.items, meta: data.meta });
   return success(res, { message: MESSAGES.GENERIC.FETCHED, data });
 });
 
