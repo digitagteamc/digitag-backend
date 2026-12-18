@@ -56,6 +56,9 @@ function diversifyByAuthor(posts) {
   return result;
 }
 
+// Joi converts ?verified=true to a boolean; direct callers may pass either.
+const isVerifiedOnly = (query) => query.verified === true || query.verified === 'true';
+
 function feedCacheKey(userId, role, query) {
   const q = [
     query.page || 1,
@@ -64,6 +67,8 @@ function feedCacheKey(userId, role, query) {
     query.location || '',
     query.search || '',
     query.categoryId || '',
+    query.ownerRole || '',
+    isVerifiedOnly(query) ? 'v' : '',
   ].join(':');
   return `feed:${userId}:${role}:${q}`;
 }
@@ -84,7 +89,11 @@ async function getFeed(user, query = {}) {
   // A logged-in user sees the opposite role's posts. A guest has no role yet — default
   // them to the same browsing experience an unregistered visitor lands on elsewhere in
   // the app (Creator-style tabs), i.e. Freelancer posts, so the feed and tabs agree.
-  const targetRoles = user ? (OPPOSITE_FEED_ROLE[user.role] || []) : OPPOSITE_FEED_ROLE[ROLES.CREATOR];
+  // The home Creator / Freelancer tabs ask for one role's posts explicitly (ownerRole) —
+  // anyone can browse either tab, including a Creator looking at other Creators' posts.
+  const targetRoles = query.ownerRole
+    ? [query.ownerRole]
+    : user ? (OPPOSITE_FEED_ROLE[user.role] || []) : OPPOSITE_FEED_ROLE[ROLES.CREATOR];
 
   const where = {
     isActive: true,
@@ -92,7 +101,10 @@ async function getFeed(user, query = {}) {
     role: { in: targetRoles },
     // A deleted/suspended user's posts shouldn't keep showing to everyone
     // else — same convention search.service.js already uses.
-    user: { status: 'ACTIVE' },
+    user: {
+      status: 'ACTIVE',
+      ...(isVerifiedOnly(query) ? { instagramVerifications: { some: { status: 'VERIFIED' } } } : {}),
+    },
     ...notExpiredWhere(),
   };
 
@@ -114,7 +126,8 @@ async function getFeed(user, query = {}) {
   // editor shouldn't wade through photography or modelling requests. Hidden
   // labels are computed (rather than allowed ones) so unknown/legacy labels
   // and category-less posts stay visible to everyone.
-  if (user && user.role === ROLES.FREELANCER) {
+  // (Only for creator posts — the skill labels describe what a creator post asks for.)
+  if (user && user.role === ROLES.FREELANCER && targetRoles.includes(ROLES.CREATOR)) {
     const profile = await prisma.freelancerProfile.findUnique({
       where: { userId: user.id },
       select: { categories: true },
@@ -159,6 +172,7 @@ async function getFeed(user, query = {}) {
   // Explicit category filter from query takes precedence
   if (query.categoryId) {
     where.user = {
+      ...where.user,
       OR: [
         { creatorProfile: { categoryId: query.categoryId } },
         { freelancerProfile: { categoryId: query.categoryId } },

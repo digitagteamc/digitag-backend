@@ -21,6 +21,10 @@ const feedQuery = pagination.keys({
   location: Joi.string().trim().max(120).optional(),
   search: Joi.string().trim().max(120).optional(),
   categoryId: uuid.optional(),
+  // Home role tabs: only this role's posts (instead of the viewer's default opposite-role feed).
+  ownerRole: Joi.string().valid('CREATOR', 'FREELANCER').optional(),
+  // "Verified" tab: only posts by Instagram-verified members.
+  verified: Joi.boolean().optional(),
 });
 
 // Public: browsable without an account (Apple 5.1.1 — non-account-based browsing).

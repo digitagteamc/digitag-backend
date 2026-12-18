@@ -34,6 +34,8 @@ function buildPostInclude() {
         role: true,
         mobileNumber: true,
         isPremium: true,
+        // Instagram-verified (DM verification done) — drives the "Verified" posts tab and badge.
+        instagramVerifications: { where: { status: 'VERIFIED' }, select: { id: true }, take: 1 },
         creatorProfile: {
           select: {
             id: true,
@@ -123,6 +125,8 @@ async function resolveCategoryMap(posts) {
   return categoryService.resolveCategoryMap(ids);
 }
 
+const isInstagramVerified = (user) => Boolean(user?.instagramVerifications?.length);
+
 function shapeOwner(user, postRole, categoryMap = new Map()) {
   if (!user) return null;
   const role = postRole || user.role;
@@ -135,6 +139,7 @@ function shapeOwner(user, postRole, categoryMap = new Map()) {
       languages: null, experience: null, category: null, categories: [], categorySlugs: [], categoryNames: [],
       skills: [], instagramHandle: bp?.instagramHandle || null, twitterHandle: null, facebookHandle: null,
       isPremium: Boolean(user.isPremium),
+      isInstagramVerified: isInstagramVerified(user),
     };
   }
   const profile = role === ROLES.CREATOR ? user.creatorProfile : user.freelancerProfile;
@@ -144,6 +149,7 @@ function shapeOwner(user, postRole, categoryMap = new Map()) {
       experience: null, category: null, categories: [], categorySlugs: [], categoryNames: [],
       skills: [], instagramHandle: null, twitterHandle: null, facebookHandle: null,
       isPremium: Boolean(user.isPremium),
+      isInstagramVerified: isInstagramVerified(user),
     };
   }
 
@@ -173,6 +179,7 @@ function shapeOwner(user, postRole, categoryMap = new Map()) {
     categorySlugs: resolvedCategories.map((c) => c.slug),
     categoryNames: resolvedCategories.map((c) => c.name),
     isPremium: Boolean(user.isPremium),
+    isInstagramVerified: isInstagramVerified(user),
     // Skills and handles were already being selected from the DB but dropped
     // here, so the category screen had to re-fetch each owner's full profile
     // just to read them — one extra request per unique owner in the feed.
