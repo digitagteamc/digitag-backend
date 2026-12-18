@@ -326,6 +326,9 @@ async function verifyTwoFactorLogin(tempToken, code) {
 async function setupTwoFactor(adminId) {
   const admin = await prisma.adminUser.findUnique({ where: { id: adminId } });
   if (!admin) throw ApiError.notFound(MESSAGES.ADMIN.USER_NOT_FOUND);
+  // Re-running setup while 2FA is on would let a hijacked session swap in its
+  // own authenticator; turning it off first needs a current code.
+  if (admin.twoFactorEnabled) throw ApiError.badRequest('Two-factor is already on — disable it first');
 
   const secret = speakeasy.generateSecret({ name: `DigiTag Admin (${admin.email})` });
   // Stored immediately but twoFactorEnabled stays false until confirmed via
@@ -351,9 +354,14 @@ async function enableTwoFactor(adminId, code) {
   return { ok: true };
 }
 
-async function disableTwoFactor(adminId) {
+async function disableTwoFactor(adminId, code) {
   const admin = await prisma.adminUser.findUnique({ where: { id: adminId } });
   if (!admin) throw ApiError.notFound(MESSAGES.ADMIN.USER_NOT_FOUND);
+  // A session alone must not be enough to switch 2FA off — prove the authenticator.
+  if (admin.twoFactorEnabled) {
+    const ok = admin.twoFactorSecret && speakeasy.totp.verify({ secret: admin.twoFactorSecret, encoding: 'base32', token: code, window: 1 });
+    if (!ok) throw ApiError.badRequest('Invalid authentication code');
+  }
   await prisma.adminUser.update({ where: { id: adminId }, data: { twoFactorEnabled: false, twoFactorSecret: null } });
   await logAdminAction(adminId, admin.name, 'Disabled two-factor authentication');
   return { ok: true };

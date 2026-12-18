@@ -28,7 +28,7 @@ const enableTwoFactor = asyncHandler(async (req, res) => {
 });
 
 const disableTwoFactor = asyncHandler(async (req, res) => {
-  const data = await service.disableTwoFactor(req.admin.id);
+  const data = await service.disableTwoFactor(req.admin.id, req.body.code);
   return success(res, { message: 'Two-factor authentication disabled', data });
 });
 

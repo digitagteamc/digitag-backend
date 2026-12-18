@@ -29,7 +29,7 @@ router.post('/2fa/setup', controller.setupTwoFactor);
 // POST /admin/2fa/enable — confirm with a code to turn it on
 router.post('/2fa/enable', validateRequest({ body: v.twoFactorCode }), controller.enableTwoFactor);
 // POST /admin/2fa/disable
-router.post('/2fa/disable', controller.disableTwoFactor);
+router.post('/2fa/disable', adminLoginLimiter, validateRequest({ body: v.twoFactorCode }), controller.disableTwoFactor);
 
 // Team management — Super Admin only
 // GET /admin/team
