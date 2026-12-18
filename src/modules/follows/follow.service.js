@@ -242,36 +242,47 @@ function listableWhere(role, viewer) {
   };
 }
 
+// "Verified" on people lists = finished Instagram DM verification (User.isVerified only
+// means the phone number passed OTP, which is true for nearly everyone).
+const IG_VERIFIED = { instagramVerifications: { some: { status: 'VERIFIED' } } };
+const igVerifiedSelect = { instagramVerifications: { where: { status: 'VERIFIED' }, select: { id: true }, take: 1 } };
+const isIgVerified = (u) => Boolean(u.instagramVerifications?.length);
+
 /**
- * Most-followed users of one role. `featured` puts premium / verified users
- * first (Star Creators) and still fills the list with the most-followed rest,
- * so the section is never empty just because few accounts are premium yet.
+ * Most-followed users of one role. `featured` puts Instagram-verified users first
+ * (Star Creators) and still fills the list with the most-followed rest, so the
+ * section is never empty just because few accounts are verified yet.
  */
 async function listTop(viewer, { role = ROLES.CREATOR, featured = false, limit = 12 } = {}) {
   const targetRole = LISTABLE_ROLES.includes(role) ? role : ROLES.CREATOR;
   const take = Math.min(Math.max(Number(limit) || 12, 1), 100);
   const isFeatured = featured === true || featured === 'true';
-  const orderBy = [
-    ...(isFeatured ? [{ isPremium: 'desc' }, { isVerified: 'desc' }] : []),
-    { followers: { _count: 'desc' } },
-    { createdAt: 'desc' },
-  ];
-  const rows = await prisma.user.findMany({
-    where: listableWhere(targetRole, viewer),
-    orderBy,
-    take,
-    select: {
-      ...userInclude.select,
-      isVerified: true,
-      _count: { select: { followers: true, posts: true } },
-    },
-  });
+  const orderBy = [{ followers: { _count: 'desc' } }, { createdAt: 'desc' }];
+  const where = listableWhere(targetRole, viewer);
+  const select = {
+    ...userInclude.select,
+    ...igVerifiedSelect,
+    _count: { select: { followers: true, posts: true } },
+  };
+  const rows = isFeatured
+    ? await prisma.user.findMany({ where: { ...where, ...IG_VERIFIED }, orderBy, take, select })
+    : [];
+  if (rows.length < take) {
+    const seen = rows.map((r) => r.id);
+    const more = await prisma.user.findMany({
+      where: seen.length ? { AND: [where, { id: { notIn: seen } }] } : where,
+      orderBy,
+      take: take - rows.length,
+      select,
+    });
+    rows.push(...more);
+  }
   const categoryMap = await categoryService.resolveCategoryMap(
     rows.flatMap((u) => (u.creatorProfile || u.freelancerProfile)?.categories || []),
   );
-  return rows.map((u) => ({
+  return rows.map(({ instagramVerifications, ...u }) => ({
     ...shapeUser(u, categoryMap),
-    isVerified: Boolean(u.isVerified),
+    isVerified: isIgVerified({ instagramVerifications }),
     followerCount: u._count.followers,
     postCount: u._count.posts,
   }));
@@ -301,7 +312,7 @@ async function listSimilar(viewer, userId, { limit = 6 } = {}) {
   const base = { role: target.role, status: 'ACTIVE', isProfileCompleted: true, id: { notIn: exclude } };
   const categories = (target.creatorProfile || target.freelancerProfile)?.categories || [];
   const profileKey = target.role === ROLES.CREATOR ? 'creatorProfile' : 'freelancerProfile';
-  const select = { ...userInclude.select, isVerified: true, _count: { select: { followers: true, posts: true } } };
+  const select = { ...userInclude.select, ...igVerifiedSelect, _count: { select: { followers: true, posts: true } } };
   const orderBy = [{ followers: { _count: 'desc' } }, { createdAt: 'desc' }];
 
   const rows = categories.length
@@ -320,9 +331,9 @@ async function listSimilar(viewer, userId, { limit = 6 } = {}) {
   const categoryMap = await categoryService.resolveCategoryMap(
     rows.flatMap((u) => (u.creatorProfile || u.freelancerProfile)?.categories || []),
   );
-  return rows.map((u) => ({
+  return rows.map(({ instagramVerifications, ...u }) => ({
     ...shapeUser(u, categoryMap),
-    isVerified: Boolean(u.isVerified),
+    isVerified: isIgVerified({ instagramVerifications }),
     followerCount: u._count.followers,
     postCount: u._count.posts,
   }));
