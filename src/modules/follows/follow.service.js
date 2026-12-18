@@ -404,6 +404,8 @@ async function status(followerId, followingId) {
 }
 
 module.exports = {
+  userInclude,
+  shapeUser,
   follow,
   unfollow,
   listFollowing,

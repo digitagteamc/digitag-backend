@@ -237,8 +237,11 @@ model User {
   conversationsB Conversation[] @relation("ParticipantB")
   sentMessages   Message[]      @relation("MessageSender")
 
-  following Follow[] @relation("FollowFollower")
-  followers Follow[] @relation("FollowFollowing")
+  following     Follow[]    @relation("FollowFollower")
+  followers     Follow[]    @relation("FollowFollowing")
+  // Brand / Agency shortlist of creators & freelancers
+  shortlists    Shortlist[] @relation("ShortlistOwner")
+  shortlistedBy Shortlist[] @relation("ShortlistTarget")
 
   blocking  Block[] @relation("BlockBlocker")
   blockedBy Block[] @relation("BlockBlocked")
@@ -475,10 +478,10 @@ model Post {
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
 
-  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  collaborations Collaboration[]
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  collaborations  Collaboration[]
   campaignInvites CampaignInvite[]
-  savedBy        SavedPost[]
+  savedBy         SavedPost[]
 
   @@index([role])
   @@index([userId])
@@ -576,17 +579,17 @@ model FcmDevice {
 // Collaboration requests
 // -------------------------
 model Collaboration {
-  id          String              @id @default(uuid())
-  senderId    String
-  receiverId  String
-  postId      String?
-  message     String?
+  id              String              @id @default(uuid())
+  senderId        String
+  receiverId      String
+  postId          String?
+  message         String?
   // "Apply to Collab" on a brand requirement: the applicant's quote in whole
   // rupees and up to 6 links to past work. Null / empty for plain requests.
-  quoteAmount Int?
-  sampleLinks String[]            @default([])
-  status      CollaborationStatus @default(PENDING)
-  respondedAt DateTime?
+  quoteAmount     Int?
+  sampleLinks     String[]            @default([])
+  status          CollaborationStatus @default(PENDING)
+  respondedAt     DateTime?
   // Last "you have unanswered responses" reminder sent to the campaign owner.
   ownerRemindedAt DateTime?
   // Campaign responses: owner's "Save for later" (still PENDING, set aside to compare).
@@ -595,12 +598,12 @@ model Collaboration {
   ownerDigestedAt DateTime?
   // Optional note the owner sent with a decline.
   responseNote    String?
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
 
-  sender       User          @relation("SentCollabs", fields: [senderId], references: [id], onDelete: Cascade)
-  receiver     User          @relation("ReceivedCollabs", fields: [receiverId], references: [id], onDelete: Cascade)
-  post         Post?         @relation(fields: [postId], references: [id], onDelete: SetNull)
+  sender       User           @relation("SentCollabs", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver     User           @relation("ReceivedCollabs", fields: [receiverId], references: [id], onDelete: Cascade)
+  post         Post?          @relation(fields: [postId], references: [id], onDelete: SetNull)
   conversation Conversation?
   agencyIntro  AgencyIntro?
   reviews      CollabReview[]
@@ -698,6 +701,20 @@ model Notification {
 // -------------------------
 // Follow graph
 // -------------------------
+// A Brand's / Agency's saved creators & freelancers ("Shortlist").
+model Shortlist {
+  id           String   @id @default(uuid())
+  ownerId      String
+  targetUserId String
+  createdAt    DateTime @default(now())
+
+  owner  User @relation("ShortlistOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  target User @relation("ShortlistTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, targetUserId])
+  @@index([ownerId, createdAt])
+}
+
 model Follow {
   id          String   @id @default(uuid())
   followerId  String
@@ -1075,29 +1092,29 @@ model Subscription {
 // Powers the "Top YouTube Channels" section on the Brand Home tab (admin page
 // /admin/youtube-channels). `type` lets TV channels live in the same table.
 model MediaChannel {
-  id              String      @id @default(uuid())
+  id              String                @id @default(uuid())
   name            String
-  slug            String      @unique
-  type            ChannelType @default(YOUTUBE)
+  slug            String                @unique
+  type            ChannelType           @default(YOUTUBE)
   logoUrl         String?
   logoKey         String?
-  subscriberCount Int         @default(0)
+  subscriberCount Int                   @default(0)
   category        String?
   description     String?
-  languages       String[]    @default([])
+  languages       String[]              @default([])
   region          String?
   websiteUrl      String?
   contactEmail    String?
   contactPhone    String?
-  isActive        Boolean     @default(true)
-  isVerified      Boolean     @default(false)
+  isActive        Boolean               @default(true)
+  isVerified      Boolean               @default(false)
   approvalStatus  ChannelApprovalStatus @default(APPROVED)
   rejectionReason String?
   // true when the channel listed itself via the website signup form.
-  selfSignup      Boolean     @default(false)
+  selfSignup      Boolean               @default(false)
   reviewedAt      DateTime?
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
 
   catalogItems ChannelCatalogItem[]
   adRequests   AdRequest[]
@@ -1112,21 +1129,21 @@ model MediaChannel {
 // Corner Ads...), managed from /admin/ad-types. App-wide — each channel's
 // catalog prices whichever of these it offers.
 model AdType {
-  id          String   @id @default(uuid())
-  name        String   @unique
-  slug        String   @unique
-  iconUrl     String?
-  accentColor String?
-  description String?
+  id               String   @id @default(uuid())
+  name             String   @unique
+  slug             String   @unique
+  iconUrl          String?
+  accentColor      String?
+  description      String?
   // Real-footage sample of this ad type (e.g. a strip ad running on a live
   // show), uploaded by TeamC so brands see what they're buying.
   previewVideoUrl  String?
   previewVideoKey  String?
   previewPosterUrl String?
-  isActive    Boolean  @default(true)
-  sortOrder   Int      @default(0)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  isActive         Boolean  @default(true)
+  sortOrder        Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   catalogItems ChannelCatalogItem[]
 }
@@ -1240,28 +1257,28 @@ model ChannelCatalogItem {
 }
 
 model AdRequest {
-  id           String          @id @default(uuid())
-  brandUserId  String
-  channelId    String
-  status       AdRequestStatus @default(PENDING)
-  campaignName String?
-  brief        String?
-  startDate    DateTime?
-  endDate      DateTime?
-  budget       Decimal?        @db.Decimal(14, 2)
+  id                String          @id @default(uuid())
+  brandUserId       String
+  channelId         String
+  status            AdRequestStatus @default(PENDING)
+  campaignName      String?
+  brief             String?
+  startDate         DateTime?
+  endDate           DateTime?
+  budget            Decimal?        @db.Decimal(14, 2)
   // Sum of item lineTotals at send time — items snapshot their price, so a
   // later rate-card change never rewrites what the brand was quoted.
-  totalAmount  Decimal         @db.Decimal(14, 2)
-  currency     String          @default("INR")
+  totalAmount       Decimal         @db.Decimal(14, 2)
+  currency          String          @default("INR")
   // Latest message from the channel to the brand (also kept in events).
-  channelNote  String?
-  respondedAt  DateTime?
+  channelNote       String?
+  respondedAt       DateTime?
   // Reminder job bookkeeping: last "still waiting" email to the channel, and
   // when TeamC was alerted that the channel ignored it for 48h+.
   channelRemindedAt DateTime?
   escalatedAt       DateTime?
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
 
   brand   User             @relation(fields: [brandUserId], references: [id], onDelete: Cascade)
   channel MediaChannel     @relation(fields: [channelId], references: [id], onDelete: Cascade)
@@ -1441,13 +1458,13 @@ model AgencyIntro {
 
 // A Brand / Agency invited a Creator / Freelancer to apply to one of its live campaigns.
 model CampaignInvite {
-  id        String   @id @default(uuid())
-  postId    String
-  inviterId String
-  inviteeId String
+  id         String    @id @default(uuid())
+  postId     String
+  inviterId  String
+  inviteeId  String
   // "Closes tomorrow" reminder already sent (invited but not yet applied).
   remindedAt DateTime?
-  createdAt DateTime @default(now())
+  createdAt  DateTime  @default(now())
 
   post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
 
