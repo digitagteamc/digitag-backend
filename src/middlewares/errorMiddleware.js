@@ -38,6 +38,15 @@ function errorHandler(err, req, res, _next) {
     return failure(res, { statusCode: STATUS.BAD_REQUEST, message: 'Request aborted' });
   }
 
+  // Malformed JSON / oversized body from express.json(): the client's fault, not a server error.
+  // These used to fall through to a 500 + Sentry alert (bots probing the API send junk bodies).
+  if (err && err.type === 'entity.parse.failed') {
+    return failure(res, { statusCode: STATUS.BAD_REQUEST, message: 'Invalid JSON body' });
+  }
+  if (err && err.type === 'entity.too.large') {
+    return failure(res, { statusCode: 413, message: 'Request body too large' });
+  }
+
   if (err instanceof ApiError || (err && err.isOperational)) {
     return failure(res, {
       statusCode: err.statusCode || STATUS.BAD_REQUEST,
