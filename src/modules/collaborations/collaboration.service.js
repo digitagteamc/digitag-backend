@@ -224,7 +224,10 @@ async function listCollaborations(userId, { direction = 'incoming', status, requ
   else if (direction === 'outgoing') where.senderId = userId;
   else where.OR = [{ receiverId: userId }, { senderId: userId }];
 
-  if (status) where.status = status;
+  if (status) {
+    const statuses = String(status).split(',');
+    where.status = statuses.length > 1 ? { in: statuses } : statuses[0];
+  }
   // "View Responses" on one brand requirement (a requirement is a brand post).
   if (requirementId) where.postId = requirementId;
 

@@ -24,7 +24,11 @@ const respondSchema = Joi.object({
 
 const listQuery = Joi.object({
   direction: Joi.string().valid('incoming', 'outgoing', 'all').optional(),
-  status: Joi.string().valid('PENDING', 'ACCEPTED', 'DECLINED', 'CANCELLED', 'COMPLETED').optional(),
+  // One status, or several comma-separated (ACCEPTED,COMPLETED) so a tab that
+  // shows more than one status can still page on the server.
+  status: Joi.string()
+    .pattern(/^(PENDING|ACCEPTED|DECLINED|CANCELLED|COMPLETED)(,(PENDING|ACCEPTED|DECLINED|CANCELLED|COMPLETED))*$/)
+    .optional(),
   requirementId: uuid.optional(),
 }).unknown(true);
 
