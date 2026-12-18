@@ -4,6 +4,7 @@ const { parsePagination, buildPaginationMeta } = require('../../utils/pagination
 const { buildPostInclude, shapePost, resolveCategoryMap, notExpiredWhere } = require('../posts/post.service');
 const categoryService = require('../categories/category.service');
 const cache = require('../../services/cache/cache.service');
+const { ratingSummaries } = require('../reviews/review.service');
 
 // Feed TTL: 90 seconds — fresh enough for real-time feel, saves massive DB load
 const FEED_TTL = 90;
@@ -225,8 +226,11 @@ async function getFeed(user, query = {}) {
 
   const allItems = [...boostedItems, ...items];
   const categoryMap = await resolveCategoryMap(allItems);
+  const shaped = allItems.map((p) => shapePost(p, categoryMap));
+  // Star pill on each post card: the author's collab rating.
+  const ratings = await ratingSummaries(shaped.map((p) => p.owner?.id));
   const result = {
-    items: allItems.map((p) => shapePost(p, categoryMap)),
+    items: shaped.map((p) => (p.owner ? { ...p, owner: { ...p.owner, rating: ratings.get(p.owner.id) || null } } : p)),
     meta: buildPaginationMeta({ total: total + boostedItems.length, page, limit }),
   };
 

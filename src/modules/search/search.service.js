@@ -1,6 +1,7 @@
 const { prisma } = require('../../config/db');
 const { OPPOSITE_FEED_ROLE, ROLES } = require('../../constants/roles');
 const { resolveCategoryMap } = require('../categories/category.service');
+const { withRatings } = require('../reviews/review.service');
 // Lazy require: feed.service.js requires post.service.js, and both live outside
 // this module's own dependency chain, but requiring it at call time (rather than
 // module load time) keeps this file safe if that chain ever grows a cycle back
@@ -108,7 +109,8 @@ async function search(user, q, limit = 20, page = 1) {
         getFeed(user, { search: query, limit, page }),
     ]);
     return {
-        users,
+        // userId → star pill on each account row.
+        users: await withRatings(users, (u) => u.userId),
         posts: feedResult.items,
         meta: { page, limit, usersHasMore: Boolean(users.hasMore), postsHasMore: Boolean(feedResult.meta?.hasNextPage) },
     };

@@ -5,6 +5,7 @@ const { assertNotBlocked, isBlockedBetween } = require('../blocks/block.service'
 const push = require('../../services/push/push.service');
 const categoryService = require('../categories/category.service');
 const { parsePagination, buildPaginationMeta } = require('../../utils/pagination');
+const { withRatings } = require('../reviews/review.service');
 
 const userInclude = {
   select: {
@@ -186,7 +187,7 @@ async function listSuggestions(userId, { page, limit, role, location, categorySl
   );
 
   return {
-    data: candidates.map((c) => shapeUser(c, categoryMap)),
+    data: await withRatings(candidates.map((c) => shapeUser(c, categoryMap))),
     meta: buildPaginationMeta({ total, page: p, limit: l }),
   };
 }
@@ -238,7 +239,7 @@ async function listByCategory(user, { categorySlug, page, limit } = {}) {
   );
 
   return {
-    data: candidates.map((c) => shapeUser(c, categoryMap)),
+    data: await withRatings(candidates.map((c) => shapeUser(c, categoryMap))),
     meta: buildPaginationMeta({ total, page: p, limit: l }),
   };
 }
@@ -294,12 +295,12 @@ async function listTop(viewer, { role = ROLES.CREATOR, featured = false, limit =
   const categoryMap = await categoryService.resolveCategoryMap(
     rows.flatMap((u) => (u.creatorProfile || u.freelancerProfile)?.categories || []),
   );
-  return rows.map(({ instagramVerifications, ...u }) => ({
+  return withRatings(rows.map(({ instagramVerifications, ...u }) => ({
     ...shapeUser(u, categoryMap),
     isVerified: isIgVerified({ instagramVerifications }),
     followerCount: u._count.followers,
     postCount: u._count.posts,
-  }));
+  })));
 }
 
 /**
@@ -345,12 +346,12 @@ async function listSimilar(viewer, userId, { limit = 6 } = {}) {
   const categoryMap = await categoryService.resolveCategoryMap(
     rows.flatMap((u) => (u.creatorProfile || u.freelancerProfile)?.categories || []),
   );
-  return rows.map(({ instagramVerifications, ...u }) => ({
+  return withRatings(rows.map(({ instagramVerifications, ...u }) => ({
     ...shapeUser(u, categoryMap),
     isVerified: isIgVerified({ instagramVerifications }),
     followerCount: u._count.followers,
     postCount: u._count.posts,
-  }));
+  })));
 }
 
 /** "Hyderabad, Telangana" / " hyderabad " → "Hyderabad". */

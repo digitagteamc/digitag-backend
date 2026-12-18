@@ -79,6 +79,16 @@ async function ratingSummaries(userIds) {
   return new Map(rows.map((r) => [r.revieweeId, { average: Math.round((r._avg.rating || 0) * 10) / 10, count: r._count._all }]));
 }
 
+/**
+ * Adds `rating: { average, count }` (or null when unrated) to each item, for
+ * the star pill on profile cards. `idOf` picks the user id from an item.
+ */
+async function withRatings(items, idOf = (it) => it?.id) {
+  if (!Array.isArray(items) || !items.length) return items;
+  const map = await ratingSummaries(items.map(idOf));
+  return items.map((it) => (it ? { ...it, rating: map.get(idOf(it)) || null } : it));
+}
+
 async function ratingSummary(userId) {
   return (await ratingSummaries([userId])).get(userId) || { average: null, count: 0 };
 }
@@ -138,4 +148,4 @@ async function adminSetHidden(admin, id, isHidden) {
   return { id: r.id, isHidden: r.isHidden };
 }
 
-module.exports = { reviewCollab, ratingSummaries, ratingSummary, listUserReviews, myReviewsFor, adminListReviews, adminSetHidden };
+module.exports = { reviewCollab, ratingSummaries, ratingSummary, withRatings, listUserReviews, myReviewsFor, adminListReviews, adminSetHidden };
