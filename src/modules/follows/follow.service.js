@@ -6,6 +6,7 @@ const push = require('../../services/push/push.service');
 const categoryService = require('../categories/category.service');
 const { parsePagination, buildPaginationMeta } = require('../../utils/pagination');
 const { withRatings } = require('../reviews/review.service');
+const { RELATED_CATEGORY_SLUGS } = require('../../constants/categoryAliases');
 
 const userInclude = {
   select: {
@@ -217,7 +218,13 @@ async function listByCategory(user, { categorySlug, page, limit } = {}) {
   // categories[] array — a profile with several categories (freelancers
   // especially) still matches on any one of them, not just whichever
   // happens to be "primary".
-  const categoryMatch = { OR: [{ categoryId: category.id }, { categories: { has: category.id } }] };
+  // Plus older categories that mean the same thing (constants/categoryAliases.js).
+  const related = RELATED_CATEGORY_SLUGS[category.slug] || [];
+  const relatedIds = related.length
+    ? (await prisma.category.findMany({ where: { slug: { in: related } }, select: { id: true } })).map((c) => c.id)
+    : [];
+  const categoryIds = [category.id, ...relatedIds];
+  const categoryMatch = { OR: [{ categoryId: { in: categoryIds } }, { categories: { hasSome: categoryIds } }] };
 
   const where = {
     role: { in: targetRoles },
