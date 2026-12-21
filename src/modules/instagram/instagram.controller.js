@@ -1,4 +1,3 @@
-const crypto = require('crypto');
 const asyncHandler = require('../../utils/asyncHandler');
 const { success } = require('../../utils/apiResponse');
 const STATUS = require('../../constants/statusCodes');

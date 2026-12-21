@@ -1,28 +1,36 @@
 const { prisma } = require('../../config/db');
 const { ApiError } = require('../../utils/apiResponse');
-const { OPPOSITE_FEED_ROLE } = require('../../constants/roles');
+const { COLLAB_TARGET_ROLES, ROLES, isCompanyRole } = require('../../constants/roles');
+const { displayName } = require('../../utils/userHelpers');
+const { assertApprovedBrand } = require('../brands/brandApproval');
+const { agencyContactError } = require('../brands/agencyContact');
+const agencyIntros = require('../brands/agencyIntro.service');
+const { myReviewsFor } = require('../reviews/review.service');
 const push = require('../../services/push/push.service');
 const { assertNotBlocked } = require('../blocks/block.service');
+const { buildPaginationMeta } = require('../../utils/pagination');
 
 const userInclude = {
   select: {
     id: true,
     role: true,
-    mobileNumber: true,
-    fcmToken: true,
+    // No mobileNumber / fcmToken: these objects go to the other party verbatim.
     isPremium: true,
     creatorProfile: { select: { name: true, profilePicture: true, location: true } },
     freelancerProfile: { select: { name: true, profilePicture: true, location: true } },
+    brandProfile: { select: { name: true, profilePicture: true, city: true } },
   },
 };
 
 const postInclude = {
   select: {
     id: true,
+    title: true,
     description: true,
     collaborationType: true,
     imageUrl: true,
     location: true,
+    role: true,
     createdAt: true,
   },
 };
@@ -50,7 +58,11 @@ function shapeCollab(collab) {
     senderId: collab.senderId,
     receiverId: collab.receiverId,
     postId: collab.postId,
+    requirementId: isCompanyRole(collab.post?.role) ? collab.postId : null,
     message: collab.message,
+    quoteAmount: collab.quoteAmount ?? null,
+    sampleLinks: collab.sampleLinks || [],
+    responseNote: collab.responseNote ?? null,
     status: collab.status,
     respondedAt: collab.respondedAt,
     createdAt: collab.createdAt,
@@ -72,11 +84,19 @@ async function getCollabRequestQuota(userId) {
   return { used, limit: FREE_COLLAB_REQUESTS_PER_MONTH, remaining: Math.max(FREE_COLLAB_REQUESTS_PER_MONTH - used, 0) };
 }
 
-async function createCollaboration(senderId, { receiverId, postId = null, message = null }, senderRole) {
+async function createCollaboration(
+  senderId,
+  { receiverId, postId = null, requirementId = null, message = null, quoteAmount = null, sampleLinks = [] },
+  senderRole,
+) {
+  postId = postId || requirementId;
   if (senderId === receiverId) {
     throw ApiError.badRequest('You cannot send a collaboration request to yourself');
   }
+  // Agencies reach people only through the TeamC team, never by request.
+  if (senderRole === ROLES.AGENCY) throw agencyContactError();
   await assertNotBlocked(senderId, receiverId);
+  if (isCompanyRole(senderRole)) await assertApprovedBrand(senderId);
 
   const quota = await getCollabRequestQuota(senderId);
   if (quota.limit !== null && quota.used >= quota.limit) {
@@ -88,9 +108,16 @@ async function createCollaboration(senderId, { receiverId, postId = null, messag
   const receiver = await prisma.user.findUnique({ where: { id: receiverId } });
   if (!receiver) throw ApiError.notFound('Recipient user not found');
 
-  const allowedReceiverRoles = OPPOSITE_FEED_ROLE[senderRole] || [];
+  const allowedReceiverRoles = COLLAB_TARGET_ROLES[senderRole] || [];
   if (!allowedReceiverRoles.includes(receiver.role)) {
     throw ApiError.forbidden('You can only collaborate with users of a different role');
+  }
+  // Brands and Agencies are reached only through the "Collab" / "Interested"
+  // button on one of their campaign posts — never a blind profile-level request.
+  if (isCompanyRole(receiver.role) && !postId) {
+    throw ApiError.badRequest(receiver.role === ROLES.AGENCY
+      ? 'Pick one of the agency\'s campaigns to respond to'
+      : 'Pick one of the brand\'s posts to collaborate on');
   }
 
   if (postId) {
@@ -103,7 +130,24 @@ async function createCollaboration(senderId, { receiverId, postId = null, messag
     // stops accepting new requests from anyone, not just whoever already
     // collaborated on it.
     if (post.status === 'COMPLETED') throw ApiError.conflict('This collaboration opportunity has already been filled');
-    if (post.status === 'CLOSED') throw ApiError.notFound('Post not found');
+    if (post.status === 'CLOSED') {
+      if (isCompanyRole(post.role)) throw ApiError.conflict('Applications for this campaign have closed');
+      throw ApiError.notFound('Post not found');
+    }
+    if (isCompanyRole(post.role) && !post.targetRoles.includes(senderRole)) {
+      throw ApiError.forbidden('This requirement is not open to your role');
+    }
+    // Campaigns: the housekeeping job closes these every 15 min — don't let
+    // anyone slip in between the deadline / last spot and that run.
+    if (isCompanyRole(post.role)) {
+      if (post.expiresAt && post.expiresAt <= new Date()) {
+        throw ApiError.conflict('Applications for this campaign have closed');
+      }
+      if (post.creatorCountMax > 0) {
+        const filled = await prisma.collaboration.count({ where: { postId, status: { in: ['ACCEPTED', 'COMPLETED'] } } });
+        if (filled >= post.creatorCountMax) throw ApiError.conflict('All spots on this campaign are filled');
+      }
+    }
   }
 
   // Prevent duplicate PENDING requests for the same (sender, receiver, post).
@@ -118,62 +162,114 @@ async function createCollaboration(senderId, { receiverId, postId = null, messag
     throw ApiError.conflict('You already have an active collaboration with this user');
   }
 
-  const collab = existing
-    ? await prisma.collaboration.update({
-        where: { id: existing.id },
-        data: {
-          message: message || null,
-          status: 'PENDING',
-          respondedAt: null,
-        },
-        include: { sender: userInclude, receiver: userInclude, post: postInclude },
-      })
-    : await prisma.collaboration.create({
-        data: { senderId, receiverId, postId: postId || null, message: message || null },
+  const application = {
+    message: message || null,
+    quoteAmount: quoteAmount ?? null,
+    sampleLinks: Array.isArray(sampleLinks) ? sampleLinks : [],
+  };
+  let collab;
+  if (existing) {
+    // Re-applying after a cancel/decline. The status guard in the WHERE makes
+    // this atomic: if a concurrent submit already flipped it to PENDING, no
+    // row matches and we report the duplicate instead of double-notifying.
+    const { count } = await prisma.collaboration.updateMany({
+      where: { id: existing.id, status: { notIn: ['PENDING', 'ACCEPTED'] } },
+      data: { ...application, status: 'PENDING', respondedAt: null },
+    });
+    if (!count) throw ApiError.conflict('A pending request already exists for this recipient');
+    collab = await prisma.collaboration.findUnique({
+      where: { id: existing.id },
+      include: { sender: userInclude, receiver: userInclude, post: postInclude },
+    });
+  } else {
+    try {
+      collab = await prisma.collaboration.create({
+        data: { senderId, receiverId, postId: postId || null, ...application },
         include: { sender: userInclude, receiver: userInclude, post: postInclude },
       });
+    } catch (err) {
+      // Double-tap / retry raced past the findFirst above: the unique
+      // (senderId, receiverId, postId) index caught it.
+      if (err?.code === 'P2002') throw ApiError.conflict('A pending request already exists for this recipient');
+      throw err;
+    }
+  }
 
-  const senderName = collab.sender?.creatorProfile?.name || collab.sender?.freelancerProfile?.name || 'Someone';
+  const senderName = displayName(collab.sender);
+  // Campaign responses: the first one on each campaign is pushed right away;
+  // the rest go into the owner's 10 AM daily digest (jobs/campaignDigest.js).
+  if (isCompanyRole(receiver.role) && collab.postId) {
+    const earlier = await prisma.collaboration.count({ where: { postId: collab.postId, id: { not: collab.id } } });
+    if (earlier > 0) return shapeCollab(collab);
+    await prisma.collaboration.update({ where: { id: collab.id }, data: { ownerDigestedAt: new Date() } });
+  }
   await push.sendToUser(receiverId, (t) =>
     push.notificationMessage(
       t,
-      { type: 'COLLAB_REQUEST', collabId: collab.id },
-      { title: 'New Collaboration Request', body: `${senderName} wants to collaborate with you` },
+      // postId lets a Brand / Agency tap straight into that campaign's responses.
+      { type: 'COLLAB_REQUEST', collabId: collab.id, ...(collab.postId ? { postId: collab.postId } : {}) },
+      isCompanyRole(receiver.role)
+        ? { title: 'New response to your campaign', body: `${senderName} is interested in your campaign` }
+        : { title: 'New Collaboration Request', body: `${senderName} wants to collaborate with you` },
     ),
   );
 
   return shapeCollab(collab);
 }
 
-async function listCollaborations(userId, { direction = 'incoming', status } = {}) {
+async function listCollaborations(userId, { direction = 'incoming', status, requirementId } = {}, paging = null) {
   const where = {};
   if (direction === 'incoming') where.receiverId = userId;
   else if (direction === 'outgoing') where.senderId = userId;
   else where.OR = [{ receiverId: userId }, { senderId: userId }];
 
-  if (status) where.status = status;
+  if (status) {
+    const statuses = String(status).split(',');
+    where.status = statuses.length > 1 ? { in: statuses } : statuses[0];
+  }
+  // "View Responses" on one brand requirement (a requirement is a brand post).
+  if (requirementId) where.postId = requirementId;
 
-  const items = await prisma.collaboration.findMany({
-    where,
-    orderBy: { createdAt: 'desc' },
-    include: { sender: userInclude, receiver: userInclude, post: postInclude },
-  });
-  return items.map(shapeCollab);
+  const [items, total] = await Promise.all([
+    prisma.collaboration.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      include: { sender: userInclude, receiver: userInclude, post: postInclude },
+      ...(paging ? { skip: paging.skip, take: paging.take } : {}),
+    }),
+    paging ? prisma.collaboration.count({ where }) : null,
+  ]);
+  // My rating on completed ones, so My Collabs can show "Rate" or "You rated ★4".
+  const reviews = await myReviewsFor(userId, items.filter((c) => c.status === 'COMPLETED').map((c) => c.id));
+  const shaped = items.map((c) => ({ ...shapeCollab(c), myReview: reviews.get(c.id) || null }));
+  if (!paging) return shaped;
+  return { items: shaped, meta: buildPaginationMeta({ total, page: paging.page, limit: paging.limit }) };
 }
 
-async function respondToCollaboration(userId, collabId, action) {
+async function respondToCollaboration(userId, collabId, action, { note = null } = {}) {
   const collab = await prisma.collaboration.findUnique({ where: { id: collabId } });
   if (!collab) throw ApiError.notFound('Collaboration request not found');
 
-  // COMPLETE action: only the creator party can mark work as done
+  // COMPLETE action: only the hiring party can mark work as done — the Brand
+  // in a brand collaboration, otherwise the Creator.
   if (action === 'COMPLETE') {
     const isParty = collab.senderId === userId || collab.receiverId === userId;
     if (!isParty) throw ApiError.forbidden('You are not part of this collaboration');
     if (collab.status !== 'ACCEPTED') {
       throw ApiError.badRequest('Only accepted collaborations can be marked complete');
     }
-    const caller = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
-    if (caller?.role !== 'CREATOR') throw ApiError.forbidden('Only a Creator can mark collaboration as complete');
+    const parties = await prisma.user.findMany({
+      where: { id: { in: [collab.senderId, collab.receiverId] } },
+      select: { id: true, role: true },
+    });
+    const hasBrand = parties.some((p) => isCompanyRole(p.role));
+    const callerRole = parties.find((p) => p.id === userId)?.role;
+    if (hasBrand && !isCompanyRole(callerRole)) {
+      throw ApiError.forbidden('Only the Brand or Agency can mark this collaboration as complete');
+    }
+    if (!hasBrand && callerRole !== ROLES.CREATOR) {
+      throw ApiError.forbidden('Only a Creator can mark collaboration as complete');
+    }
 
     const updated = await prisma.collaboration.update({
       where: { id: collabId },
@@ -186,7 +282,7 @@ async function respondToCollaboration(userId, collabId, action) {
     const iAmSender = updated.senderId === userId;
     const otherPartyId = iAmSender ? updated.receiverId : updated.senderId;
     const completer = iAmSender ? updated.sender : updated.receiver;
-    const completerName = completer?.creatorProfile?.name || completer?.freelancerProfile?.name || 'Someone';
+    const completerName = displayName(completer);
     await push.sendToUser(otherPartyId, (t) =>
       push.notificationMessage(
         t,
@@ -194,11 +290,21 @@ async function respondToCollaboration(userId, collabId, action) {
         { title: 'Collaboration Completed', body: `${completerName} marked your collaboration as complete` },
       ),
     );
+    // Lazy require: post.service is heavy and this path is rare.
+    require('../posts/post.service').releaseDeletedCampaignImages(updated.postId).catch(() => {});
 
     return shapeCollab(updated);
   }
 
   if (collab.receiverId !== userId) throw ApiError.forbidden('Only the recipient can respond');
+  // An Agency "accepting" a response shortlists that person: no chat is opened
+  // (agencies talk to people only through TeamC), so skip the conversation.
+  let responderIsAgency = false;
+  if (action === 'ACCEPT') {
+    const me = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+    if (isCompanyRole(me?.role)) await assertApprovedBrand(userId);
+    responderIsAgency = me?.role === ROLES.AGENCY;
+  }
   if (collab.status !== 'PENDING') {
     throw ApiError.badRequest(`Request is already ${collab.status.toLowerCase()}`);
   }
@@ -209,11 +315,15 @@ async function respondToCollaboration(userId, collabId, action) {
   const updated = await prisma.$transaction(async (tx) => {
     const updatedCollab = await tx.collaboration.update({
       where: { id: collabId },
-      data: { status: nextStatus, respondedAt: new Date() },
+      data: {
+        status: nextStatus,
+        respondedAt: new Date(),
+        ...(nextStatus === 'DECLINED' && note?.trim() ? { responseNote: note.trim() } : {}),
+      },
       include: { sender: userInclude, receiver: userInclude, post: postInclude },
     });
 
-    if (nextStatus === 'ACCEPTED') {
+    if (nextStatus === 'ACCEPTED' && !responderIsAgency) {
       const pair = orderedPair(collab.senderId, collab.receiverId);
       const existingConv = await tx.conversation.findUnique({
         where: {
@@ -241,15 +351,20 @@ async function respondToCollaboration(userId, collabId, action) {
     return updatedCollab;
   });
 
-  const responderName = updated.receiver?.creatorProfile?.name || updated.receiver?.freelancerProfile?.name || 'Someone';
+  // Shortlist → TeamC's intro queue + alert (fire-and-forget; never fails the shortlist).
+  if (nextStatus === 'ACCEPTED' && responderIsAgency) agencyIntros.recordShortlist(updated.id);
+
+  const responderName = displayName(updated.receiver);
   const notifBody = nextStatus === 'ACCEPTED'
-    ? `${responderName} accepted your collaboration request`
-    : `${responderName} declined your collaboration request`;
+    ? responderIsAgency
+      ? `${responderName} shortlisted you. The TeamC team will contact you with the next steps.`
+      : `${responderName} accepted your collaboration request`
+    : `${responderName} declined your collaboration request${note?.trim() ? `: "${note.trim()}"` : ''}`;
   await push.sendToUser(updated.senderId, (t) =>
     push.notificationMessage(
       t,
       { type: nextStatus === 'ACCEPTED' ? 'COLLAB_ACCEPTED' : 'COLLAB_DECLINED', collabId: updated.id },
-      { title: nextStatus === 'ACCEPTED' ? 'Collaboration Accepted!' : 'Collaboration Declined', body: notifBody },
+      { title: nextStatus === 'ACCEPTED' ? (responderIsAgency ? 'You were shortlisted!' : 'Collaboration Accepted!') : 'Collaboration Declined', body: notifBody },
     ),
   );
 

@@ -2,6 +2,7 @@ const asyncHandler = require('../../utils/asyncHandler');
 const { success } = require('../../utils/apiResponse');
 const STATUS = require('../../constants/statusCodes');
 const service = require('./block.service');
+const { explicitPaging } = require('../../utils/pagination');
 
 const block = asyncHandler(async (req, res) => {
   const data = await service.block(req.user.id, req.params.userId);
@@ -19,7 +20,9 @@ const status = asyncHandler(async (req, res) => {
 });
 
 const listBlocked = asyncHandler(async (req, res) => {
-  const data = await service.listBlocked(req.user.id);
+  const paging = explicitPaging(req);
+  const data = await service.listBlocked(req.user.id, paging);
+  if (paging) return success(res, { message: 'Fetched successfully', data: data.items, meta: data.meta });
   return success(res, { message: 'Fetched successfully', data });
 });
 

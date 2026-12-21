@@ -1,5 +1,5 @@
 const Joi = require('joi');
-const { url, email, uuid } = require('../../validations/common.validation');
+const { email, uuid } = require('../../validations/common.validation');
 
 const baseCreatorFields = {
   profilePicture: Joi.string().allow('', null).optional(),

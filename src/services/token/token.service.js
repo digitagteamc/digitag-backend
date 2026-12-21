@@ -18,12 +18,21 @@ function signRefreshToken(user, jti) {
   return jwt.sign(payload, env.JWT_REFRESH_SECRET, { expiresIn: env.JWT_REFRESH_EXPIRES_IN });
 }
 
+// The `type` claim is checked so the two kinds can never stand in for each
+// other — without it, a 30-day refresh token would pass as an access token
+// whenever both secrets happen to be equal.
+function verifyTyped(token, secret, type) {
+  const payload = jwt.verify(token, secret, { algorithms: ['HS256'] });
+  if (!payload || payload.type !== type) throw new jwt.JsonWebTokenError(`Expected a ${type} token`);
+  return payload;
+}
+
 function verifyAccessToken(token) {
-  return jwt.verify(token, env.JWT_ACCESS_SECRET, { algorithms: ['HS256'] });
+  return verifyTyped(token, env.JWT_ACCESS_SECRET, 'access');
 }
 
 function verifyRefreshToken(token) {
-  return jwt.verify(token, env.JWT_REFRESH_SECRET, { algorithms: ['HS256'] });
+  return verifyTyped(token, env.JWT_REFRESH_SECRET, 'refresh');
 }
 
 function hashToken(token) {
@@ -69,10 +78,14 @@ async function rotateRefreshToken(oldToken, context = {}) {
     throw new Error('Refresh token mismatch');
   }
 
-  await prisma.refreshToken.update({
-    where: { id: record.id },
+  // Revoke atomically: two concurrent refreshes with the same token both pass
+  // the read above, but only one can flip revokedAt from null — the loser is
+  // rejected instead of both minting a fresh token pair.
+  const { count } = await prisma.refreshToken.updateMany({
+    where: { id: record.id, revokedAt: null },
     data: { revokedAt: new Date() },
   });
+  if (count !== 1) throw new Error('Refresh token invalid');
 
   const user = await prisma.user.findUnique({ where: { id: record.userId } });
   if (!user) throw new Error('User not found');

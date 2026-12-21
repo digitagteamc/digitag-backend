@@ -13,7 +13,10 @@
     "prisma:studio": "prisma studio",
     "db:seed": "node prisma/seed.js",
     "lint": "eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "test": "node --test \"tests/unit/**/*.test.js\" \"tests/api/**/*.test.js\"",
+    "test:integration": "node --test --test-concurrency=1 \"tests/integration/**/*.test.js\"",
+    "check": "npm run lint && npm test"
   },
   "keywords": [
     "node",
@@ -49,7 +52,9 @@
     "morgan": "^1.10.0",
     "multer": "^1.4.5-lts.1",
     "multer-s3": "^3.0.1",
+    "prisma": "^5.22.0",
     "qrcode": "^1.5.4",
+    "rate-limit-redis": "^4.3.1",
     "razorpay": "^2.9.6",
     "resend": "^6.18.1",
     "speakeasy": "^2.0.0",
@@ -57,13 +62,14 @@
     "winston": "^3.14.2"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.4",
     "eslint": "^9.11.0",
+    "globals": "^14.0.0",
     "nodemon": "^3.1.7",
-    "prettier": "^3.3.3",
-    "prisma": "^5.20.0"
+    "prettier": "^3.3.3"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.0.0"
   },
   "prisma": {
     "seed": "node prisma/seed.js"

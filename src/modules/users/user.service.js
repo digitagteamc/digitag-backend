@@ -1,6 +1,7 @@
 const { prisma } = require('../../config/db');
+const reviewService = require('../reviews/review.service');
 const { ApiError } = require('../../utils/apiResponse');
-const { ROLES } = require('../../constants/roles');
+const { ROLES, isCompanyRole } = require('../../constants/roles');
 const categoryService = require('../categories/category.service');
 
 async function getUserIdByTag(tagId) {
@@ -11,6 +12,15 @@ async function getUserIdByTag(tagId) {
   const match = creator || freelancer;
   if (!match) throw ApiError.notFound('Profile not found');
   return { userId: match.userId };
+}
+
+/** Profile columns that must never reach anyone but the owner (full-row
+ *  creatorProfile/freelancerProfile selects would otherwise ship them). */
+function stripPrivateProfileFields(profile) {
+  if (!profile) return profile;
+  // eslint-disable-next-line no-unused-vars
+  const { email, profilePictureKey, ...rest } = profile;
+  return rest;
 }
 
 /** Public, shareable "business card" page — thedigitag.ai/creator/:tag and
@@ -43,14 +53,16 @@ async function getPublicProfileByTag(tagId) {
       mobileNumber: true,
       createdAt: true,
       isPremium: true,
+      mediaKitPublic: true,
       category: { select: { id: true, name: true, slug: true } },
       creatorProfile: true,
       freelancerProfile: true,
     },
   });
-  if (!user) throw ApiError.notFound('Profile not found');
+  // mediaKitPublic off = the person hid their public page (Privacy settings).
+  if (!user || !user.mediaKitPublic) throw ApiError.notFound('Profile not found');
 
-  const [followerCount, followingCount, collabCount, instagramAccounts] = await Promise.all([
+  const [followerCount, followingCount, collabCount, instagramAccounts, completedCollabCount, portfolioPosts, reviews] = await Promise.all([
     prisma.follow.count({ where: { followingId: user.id } }),
     prisma.follow.count({ where: { followerId: user.id } }),
     prisma.collaboration.count({
@@ -61,6 +73,15 @@ async function getPublicProfileByTag(tagId) {
       select: { id: true, instagramUsername: true, followers: true, verifiedAt: true },
       orderBy: { verifiedAt: 'asc' },
     }),
+    // Media kit extras: finished work, portfolio photos, stars.
+    prisma.collaboration.count({ where: { status: 'COMPLETED', OR: [{ senderId: user.id }, { receiverId: user.id }] } }),
+    prisma.post.findMany({
+      where: { userId: user.id, isActive: true, isHidden: false, OR: [{ imageUrl: { not: null } }, { imageUrls: { isEmpty: false } }] },
+      orderBy: { createdAt: 'desc' },
+      take: 9,
+      select: { id: true, imageUrl: true, imageUrls: true, description: true, category: true },
+    }),
+    reviewService.listUserReviews(user.id, { page: 1, limit: 3 }),
   ]);
 
   // Same category-UUID-to-name/slug resolution as getUserById.
@@ -82,12 +103,21 @@ async function getPublicProfileByTag(tagId) {
     category: user.category,
     // The one deliberate exception to "never mobileNumber" — see doc comment above.
     mobileNumber: user.role === ROLES.FREELANCER ? user.mobileNumber : null,
-    creatorProfile: attachResolvedCategories(user.creatorProfile),
-    freelancerProfile: attachResolvedCategories(user.freelancerProfile),
+    creatorProfile: stripPrivateProfileFields(attachResolvedCategories(user.creatorProfile)),
+    freelancerProfile: stripPrivateProfileFields(attachResolvedCategories(user.freelancerProfile)),
     followerCount,
     followingCount,
     collabCount,
     instagramAccounts,
+    completedCollabCount,
+    portfolio: portfolioPosts.map((p) => ({
+      id: p.id,
+      imageUrl: p.imageUrls?.[0] || p.imageUrl,
+      caption: p.description ? p.description.slice(0, 140) : null,
+      category: p.category,
+    })),
+    rating: reviews.meta.summary,
+    recentReviews: reviews.items,
   };
 }
 
@@ -125,13 +155,14 @@ async function getProfileViewers(userId) {
           role: true,
           creatorProfile: { select: { name: true, profilePicture: true } },
           freelancerProfile: { select: { name: true, profilePicture: true } },
+          brandProfile: { select: { name: true, profilePicture: true } },
         },
       },
     },
   });
 
   return views.map((v) => {
-    const profile = v.viewer.creatorProfile || v.viewer.freelancerProfile;
+    const profile = v.viewer.creatorProfile || v.viewer.freelancerProfile || v.viewer.brandProfile;
     return {
       userId: v.viewer.id,
       role: v.viewer.role,
@@ -159,6 +190,14 @@ async function getUserById(id, viewerId) {
         category: { select: { id: true, name: true, slug: true } },
         creatorProfile: true,
         freelancerProfile: true,
+        // Public brand card — PAN/GSTIN and contact person stay private.
+        brandProfile: {
+          select: {
+            id: true, name: true, profilePicture: true, industry: true, website: true, bio: true,
+            city: true, state: true, companySize: true, instagramHandle: true, youtubeHandle: true, tagId: true,
+            approvalStatus: true,
+          },
+        },
       },
     }),
     prisma.follow.count({ where: { followingId: id } }),
@@ -191,8 +230,9 @@ async function getUserById(id, viewerId) {
 
   return {
     ...user,
-    creatorProfile: attachResolvedCategories(user.creatorProfile),
-    freelancerProfile: attachResolvedCategories(user.freelancerProfile),
+    // Email is private: only the profile's owner gets it back.
+    creatorProfile: (viewerId === id ? (x) => x : stripPrivateProfileFields)(attachResolvedCategories(user.creatorProfile)),
+    freelancerProfile: (viewerId === id ? (x) => x : stripPrivateProfileFields)(attachResolvedCategories(user.freelancerProfile)),
     followerCount,
     followingCount,
     collabCount,
@@ -203,11 +243,13 @@ async function getUserById(id, viewerId) {
 async function recomputeProfileCompletion(userId) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    include: { creatorProfile: true, freelancerProfile: true },
+    include: { creatorProfile: true, freelancerProfile: true, brandProfile: true },
   });
   if (!user) return false;
 
-  const profile = user.role === ROLES.CREATOR ? user.creatorProfile : user.freelancerProfile;
+  const profile = user.role === ROLES.CREATOR
+    ? user.creatorProfile
+    : isCompanyRole(user.role) ? user.brandProfile : user.freelancerProfile;
   // A profile counts as complete once the user has given a name. Category is
   // optional at signup; selectors can populate it later without re-gating the UX.
   const isCompleted = Boolean(profile && profile.name);
@@ -256,6 +298,7 @@ const PRIVACY_FIELDS = {
   pushNotificationsEnabled: true,
   notifyCategoryPosts: true,
   preferredLanguage: true,
+  mediaKitPublic: true,
 };
 
 async function getPrivacySettings(userId) {
@@ -284,7 +327,7 @@ async function exportMyData(userId) {
       select: {
         id: true, mobileNumber: true, countryCode: true, role: true, isVerified: true,
         isProfileCompleted: true, isPremium: true, createdAt: true,
-        creatorProfile: true, freelancerProfile: true,
+        creatorProfile: true, freelancerProfile: true, brandProfile: true,
         ...PRIVACY_FIELDS,
       },
     }),

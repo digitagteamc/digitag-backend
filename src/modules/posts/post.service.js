@@ -1,13 +1,15 @@
 const { prisma } = require('../../config/db');
 const { ApiError } = require('../../utils/apiResponse');
 const MESSAGES = require('../../constants/messages');
-const { ROLES } = require('../../constants/roles');
+const { ROLES, isCompanyRole } = require('../../constants/roles');
 const { parsePagination, buildPaginationMeta } = require('../../utils/pagination');
 const s3UploadService = require('../../services/s3/s3Upload.service');
 const push = require('../../services/push/push.service');
 const { isBlockedBetween } = require('../blocks/block.service');
 const logger = require('../../utils/logger');
 const categoryService = require('../categories/category.service');
+const { assertApprovedBrand } = require('../brands/brandApproval');
+const { parseBudget } = require('../../utils/budget');
 
 // Lazy require to avoid a circular dependency — feed.service.js requires post.service.js
 // for buildPostInclude/shapePost, so loading invalidateAllFeeds at the top here would grab
@@ -30,8 +32,9 @@ function buildPostInclude() {
       select: {
         id: true,
         role: true,
-        mobileNumber: true,
         isPremium: true,
+        // Instagram-verified (DM verification done) — drives the "Verified" posts tab and badge.
+        instagramVerifications: { where: { status: 'VERIFIED' }, select: { id: true }, take: 1 },
         creatorProfile: {
           select: {
             id: true,
@@ -67,8 +70,43 @@ function buildPostInclude() {
             facebookHandle: true,
           },
         },
+        brandProfile: {
+          select: {
+            id: true,
+            name: true,
+            profilePicture: true,
+            city: true,
+            state: true,
+            industry: true,
+            website: true,
+            instagramHandle: true,
+          },
+        },
       },
     },
+  };
+}
+
+// Brand requirement posts are always shown to Creators; Freelancers only see
+// them when the brand ticked "freelancer required". Non-brand posts don't use
+// targetRoles at all (OPPOSITE_FEED_ROLE decides their audience).
+function normalizeTargetRoles(role, targetRoles) {
+  if (!isCompanyRole(role)) return [];
+  const set = new Set([ROLES.CREATOR]);
+  if (Array.isArray(targetRoles) && targetRoles.includes(ROLES.FREELANCER)) set.add(ROLES.FREELANCER);
+  return [...set];
+}
+
+// Extra brand-requirement details, only set via /brand-requirements (the
+// /posts validation doesn't accept them).
+function requirementFields(data) {
+  return {
+    requirementTarget: data.requirementTarget || null,
+    creatorCountMin: data.creatorCountMin ?? null,
+    creatorCountMax: data.creatorCountMax ?? null,
+    genderPreference: data.genderPreference || null,
+    deliverables: data.deliverables || null,
+    visibility: data.visibility || null,
   };
 }
 
@@ -86,9 +124,23 @@ async function resolveCategoryMap(posts) {
   return categoryService.resolveCategoryMap(ids);
 }
 
+const isInstagramVerified = (user) => Boolean(user?.instagramVerifications?.length);
+
 function shapeOwner(user, postRole, categoryMap = new Map()) {
   if (!user) return null;
   const role = postRole || user.role;
+  if (isCompanyRole(role)) {
+    const bp = user.brandProfile;
+    return {
+      id: user.id, role, name: bp?.name || null, profilePicture: bp?.profilePicture || null,
+      location: [bp?.city, bp?.state].filter(Boolean).join(', ') || null,
+      industry: bp?.industry || null, website: bp?.website || null,
+      languages: null, experience: null, category: null, categories: [], categorySlugs: [], categoryNames: [],
+      skills: [], instagramHandle: bp?.instagramHandle || null, twitterHandle: null, facebookHandle: null,
+      isPremium: Boolean(user.isPremium),
+      isInstagramVerified: isInstagramVerified(user),
+    };
+  }
   const profile = role === ROLES.CREATOR ? user.creatorProfile : user.freelancerProfile;
   if (!profile) {
     return {
@@ -96,6 +148,7 @@ function shapeOwner(user, postRole, categoryMap = new Map()) {
       experience: null, category: null, categories: [], categorySlugs: [], categoryNames: [],
       skills: [], instagramHandle: null, twitterHandle: null, facebookHandle: null,
       isPremium: Boolean(user.isPremium),
+      isInstagramVerified: isInstagramVerified(user),
     };
   }
 
@@ -125,6 +178,7 @@ function shapeOwner(user, postRole, categoryMap = new Map()) {
     categorySlugs: resolvedCategories.map((c) => c.slug),
     categoryNames: resolvedCategories.map((c) => c.name),
     isPremium: Boolean(user.isPremium),
+    isInstagramVerified: isInstagramVerified(user),
     // Skills and handles were already being selected from the DB but dropped
     // here, so the category screen had to re-fetch each owner's full profile
     // just to read them — one extra request per unique owner in the feed.
@@ -152,7 +206,54 @@ function boostHoursToExpiresAt(boostHours) {
   return new Date(Date.now() + boostHours * 60 * 60 * 1000);
 }
 
+/**
+ * Who hears about a new Brand / Agency campaign: active Creators (and Freelancers,
+ * when the campaign targets them) with category alerts on, whose profile lists the
+ * campaign's category. If nobody matches (or there's no category), it falls back to
+ * everyone in those roles so a campaign is never posted to silence.
+ */
+/** End of the chosen day in IST (23:59:59 +05:30), or null. */
+function campaignDeadline(applyBy) {
+  if (!applyBy) return null;
+  const d = new Date(applyBy);
+  if (Number.isNaN(d.getTime())) return null;
+  const ist = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
+  const day = ist.toISOString().slice(0, 10);
+  return new Date(`${day}T23:59:59.000+05:30`);
+}
+
+async function campaignAudience(post) {
+  const baseUser = { status: 'ACTIVE', notifyCategoryPosts: true, pushNotificationsEnabled: true };
+  const roles = post.targetRoles || [];
+  if (post.category) {
+    const cats = await prisma.category.findMany({
+      where: { name: { equals: post.category.trim(), mode: 'insensitive' }, isActive: true },
+      select: { id: true },
+    });
+    const catIds = cats.map((c) => c.id);
+    if (catIds.length) {
+      const matchWhere = (relation) => ({
+        OR: [{ categoryId: { in: catIds } }, { categories: { hasSome: catIds } }],
+        user: { ...baseUser, ...relation },
+      });
+      const [creators, freelancers] = await Promise.all([
+        roles.includes(ROLES.CREATOR)
+          ? prisma.creatorProfile.findMany({ where: matchWhere({ role: ROLES.CREATOR }), select: { userId: true } })
+          : [],
+        roles.includes(ROLES.FREELANCER)
+          ? prisma.freelancerProfile.findMany({ where: matchWhere({ role: ROLES.FREELANCER }), select: { userId: true } })
+          : [],
+      ]);
+      const matched = [...new Set([...creators, ...freelancers].map((m) => m.userId))];
+      if (matched.length) return matched;
+    }
+  }
+  const everyone = await prisma.user.findMany({ where: { ...baseUser, role: { in: roles } }, select: { id: true } });
+  return everyone.map((u) => u.id);
+}
+
 async function createPost(user, data) {
+  if (isCompanyRole(user.role)) await assertApprovedBrand(user.id);
   const post = await prisma.post.create({
     data: {
       userId: user.id,
@@ -162,11 +263,16 @@ async function createPost(user, data) {
       collaborationType: data.collaborationType || 'UNPAID',
       category: data.category || null,
       budget: data.budget || null,
+      ...parseBudget(data.budget),
       imageUrl: data.imageUrl || null,
       imageKey: data.imageKey || null,
       imageUrls: Array.isArray(data.imageUrls) ? data.imageUrls : [],
       imageKeys: Array.isArray(data.imageKeys) ? data.imageKeys : [],
-      expiresAt: boostHoursToExpiresAt(data.boostHours),
+      // Brand / Agency campaigns: expiresAt is the "applications close on" deadline.
+      expiresAt: isCompanyRole(user.role) ? campaignDeadline(data.applyBy) : boostHoursToExpiresAt(data.boostHours),
+      title: isCompanyRole(user.role) ? data.title || null : null,
+      targetRoles: normalizeTargetRoles(user.role, data.freelancerRequired ? [ROLES.FREELANCER] : data.targetRoles),
+      ...(isCompanyRole(user.role) ? requirementFields(data) : {}),
     },
     include: buildPostInclude(),
   });
@@ -264,6 +370,27 @@ async function createPost(user, data) {
             );
           }
         }
+      } else if (isCompanyRole(user.role)) {
+        // Brand / Agency campaign → "new campaign for you" alerts, only when the
+        // composer left "Auto-invite matching creators" on.
+        if (data.autoInvite !== false) {
+          const audienceIds = (await campaignAudience(post)).filter((id) => !otherIds.has(id));
+          if (audienceIds.length) {
+            const blockedIds = await getBlockedIds();
+            const notBlocked = audienceIds.filter((id) => !blockedIds.has(id));
+            const what = post.category ? `${post.category} campaign` : 'campaign';
+            await push.sendBroadcast(notBlocked, (t) =>
+              push.notificationMessage(
+                t,
+                { type: 'NEW_BRAND_POST', postId: post.id },
+                {
+                  title: `New ${what} for you`,
+                  body: `${posterName} is looking for ${post.targetRoles.includes(ROLES.FREELANCER) ? 'creators & freelancers' : 'creators'}${post.budget ? ` · ${post.budget}` : ''}. Tap to apply.`,
+                },
+              ),
+            );
+          }
+        }
       } else if (user.role === ROLES.FREELANCER) {
         const creators = await prisma.user.findMany({
           where: {
@@ -306,8 +433,17 @@ async function updatePost(user, id, data) {
     await s3UploadService.deleteObject(existing.imageKey);
   }
 
-  const { boostHours, ...rest } = data;
+  const { boostHours, targetRoles, title, freelancerRequired, ...rest } = data;
   const updateData = boostHours !== undefined ? { ...rest, expiresAt: boostHoursToExpiresAt(boostHours) } : rest;
+  if (rest.budget !== undefined) Object.assign(updateData, parseBudget(rest.budget));
+  if (isCompanyRole(existing.role)) {
+    if (freelancerRequired !== undefined) {
+      updateData.targetRoles = normalizeTargetRoles(existing.role, freelancerRequired ? [ROLES.FREELANCER] : []);
+    } else if (targetRoles !== undefined) {
+      updateData.targetRoles = normalizeTargetRoles(existing.role, targetRoles);
+    }
+    if (title !== undefined) updateData.title = title || null;
+  }
 
   const post = await prisma.post.update({
     where: { id },
@@ -365,19 +501,57 @@ const POST_STATUS_VALUES = ['OPEN', 'COMPLETED', 'CLOSED'];
  *  record but blocks new collaboration requests from anyone; CLOSED hides it
  *  from feeds like a delete, but — unlike isActive — the owner can reopen it
  *  by setting status back to OPEN. */
-async function updatePostStatus(user, id, status) {
+async function updatePostStatus(user, id, status, { declinePending = false } = {}) {
   if (!POST_STATUS_VALUES.includes(status)) throw ApiError.badRequest('Invalid post status');
   const existing = await prisma.post.findUnique({ where: { id } });
   if (!existing || !existing.isActive) throw ApiError.notFound(MESSAGES.POST.NOT_FOUND);
   if (existing.userId !== user.id) throw ApiError.forbidden(MESSAGES.POST.NOT_OWNER);
 
+  const data = { status };
+  if (isCompanyRole(existing.role)) data.closedAt = status === 'CLOSED' ? new Date() : null;
+  // Reopening a campaign its deadline closed: give it a fresh week, otherwise it
+  // stays invisible and the housekeeping job closes it again within 15 minutes.
+  if (status === 'OPEN' && isCompanyRole(existing.role) && existing.expiresAt && existing.expiresAt <= new Date()) {
+    data.expiresAt = campaignDeadline(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000));
+  }
   const post = await prisma.post.update({
     where: { id },
-    data: { status },
+    data,
     include: buildPostInclude(),
   });
+  if (isCompanyRole(existing.role) && (status === 'COMPLETED' || (status === 'CLOSED' && declinePending))) {
+    await declinePendingApplicants(existing, status === 'COMPLETED' ? 'completed' : 'closed');
+  }
   await invalidateAllFeeds();
   return shapePost(post, await resolveCategoryMap([post]));
+}
+
+/**
+ * A campaign that's done or deleted can't hire anyone else — answer everyone
+ * still waiting instead of leaving their request pending forever.
+ */
+async function declinePendingApplicants(post, reason) {
+  const pending = await prisma.collaboration.findMany({
+    where: { postId: post.id, status: 'PENDING' },
+    select: { id: true, senderId: true },
+  });
+  if (!pending.length) return;
+  await prisma.collaboration.updateMany({
+    where: { id: { in: pending.map((c) => c.id) }, status: 'PENDING' },
+    data: { status: 'DECLINED', respondedAt: new Date() },
+  });
+  const title = post.title || 'This campaign';
+  const body = {
+    deleted: `"${title}" was removed by the brand, so your application was closed.`,
+    completed: `"${title}" has finished hiring. Keep an eye out for new campaigns!`,
+    closed: `"${title}" stopped taking applications. Keep an eye out for new campaigns!`,
+    stale: `"${title}" closed without a reply on your application. Keep an eye out for new campaigns!`,
+  }[reason];
+  await Promise.all(pending.map((c) =>
+    push.sendToUser(c.senderId, (t) =>
+      push.notificationMessage(t, { type: 'COLLAB_DECLINED', collabId: c.id }, { title: 'Campaign closed', body }),
+    ).catch(() => {}),
+  ));
 }
 
 async function deletePost(user, id) {
@@ -389,13 +563,33 @@ async function deletePost(user, id) {
     where: { id },
     data: { isActive: false },
   });
+  if (isCompanyRole(existing.role)) await declinePendingApplicants(existing, 'deleted');
 
-  // imageKeys covers multi-image portfolio posts; imageKey is only checked
-  // as a fallback for older rows that predate the array field.
-  const keysToDelete = existing.imageKeys?.length ? existing.imageKeys : (existing.imageKey ? [existing.imageKey] : []);
-  await Promise.all(keysToDelete.map((key) => s3UploadService.deleteObject(key)));
+  // Campaign images stay while anyone hired on it is still working (they can
+  // still open the campaign brief) — released when the last collab completes.
+  const stillWorking = isCompanyRole(existing.role)
+    && (await prisma.collaboration.count({ where: { postId: id, status: 'ACCEPTED' } })) > 0;
+  if (!stillWorking) await deletePostImages(existing);
 
   await invalidateAllFeeds();
+}
+
+// imageKeys covers multi-image portfolio posts; imageKey is only checked
+// as a fallback for older rows that predate the array field.
+async function deletePostImages(post) {
+  const keys = post.imageKeys?.length ? post.imageKeys : (post.imageKey ? [post.imageKey] : []);
+  if (!keys.length) return;
+  await Promise.all(keys.map((key) => s3UploadService.deleteObject(key)));
+  await prisma.post.update({ where: { id: post.id }, data: { imageUrl: null, imageKey: null, imageUrls: [], imageKeys: [] } });
+}
+
+/** A deleted campaign's last active collab just finished — its images can go now. */
+async function releaseDeletedCampaignImages(postId) {
+  if (!postId) return;
+  const post = await prisma.post.findUnique({ where: { id: postId } });
+  if (!post || post.isActive || !isCompanyRole(post.role)) return;
+  const stillWorking = await prisma.collaboration.count({ where: { postId, status: 'ACCEPTED' } });
+  if (!stillWorking) await deletePostImages(post);
 }
 
 async function getPostById(id, viewerId) {
@@ -508,4 +702,7 @@ module.exports = {
   resolveCategoryMap,
   notExpiredWhere,
   updatePostStatus,
+  campaignDeadline,
+  declinePendingApplicants,
+  releaseDeletedCampaignImages,
 };

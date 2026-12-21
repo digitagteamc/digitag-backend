@@ -3,6 +3,8 @@ const { ApiError } = require('../../utils/apiResponse');
 const cache = require('../../services/cache/cache.service');
 const push = require('../../services/push/push.service');
 const { assertNotBlocked, isBlockedBetween } = require('../blocks/block.service');
+const { roleProfile, displayName } = require('../../utils/userHelpers');
+const { assertNoAgencyContact } = require('../brands/agencyContact');
 
 const CONVERSATIONS_TTL = 30; // seconds
 
@@ -29,14 +31,13 @@ const userInclude = {
     id: true,
     role: true,
     status: true,
-    mobileNumber: true,
-    fcmToken: true,
     lastLoginAt: true,
     lastActiveAt: true,
     showOnlineStatus: true,
     isPremium: true,
     creatorProfile: { select: { name: true, profilePicture: true, location: true } },
     freelancerProfile: { select: { name: true, profilePicture: true, location: true } },
+    brandProfile: { select: { name: true, profilePicture: true, city: true } },
   },
 };
 
@@ -62,7 +63,7 @@ function shapeParticipant(user, isBlockedPair = false) {
       isDeleted: true,
     };
   }
-  const profile = user.creatorProfile || user.freelancerProfile;
+  const profile = roleProfile(user);
   // Privacy Settings > Show Online Status: when off, hide the timestamps the
   // chat UI uses to render "online"/"last seen" for this person. Same for a
   // blocked pair (either direction) regardless of that setting — blocking
@@ -73,7 +74,7 @@ function shapeParticipant(user, isBlockedPair = false) {
     role: user.role,
     name: profile ? profile.name : null,
     profilePicture: profile ? profile.profilePicture : null,
-    location: profile ? profile.location : null,
+    location: profile ? (profile.location ?? profile.city ?? null) : null,
     lastLoginAt: hideActivity ? null : (user.lastLoginAt || null),
     lastActiveAt: hideActivity ? null : (user.lastActiveAt || null),
     isPremium: Boolean(user.isPremium),
@@ -243,6 +244,8 @@ async function sendMessage(userId, conversationId, content, imageUrl = null, rep
   if (conv.participantAId !== userId && conv.participantBId !== userId) {
     throw ApiError.forbidden('Not a participant in this conversation');
   }
+  // Agencies never chat in the app (they go through TeamC).
+  await assertNoAgencyContact(conv.participantAId, conv.participantBId);
   // Product rule: chat is open only while the collaboration is ACCEPTED.
   // Completing it closes messaging (and calls) — history stays readable, and
   // a fresh collab between the same pair re-opens the chat because accepting
@@ -296,9 +299,9 @@ async function sendMessage(userId, conversationId, content, imageUrl = null, rep
   const otherUserId = conv.participantAId === userId ? conv.participantBId : conv.participantAId;
   const senderUser = await prisma.user.findUnique({
     where: { id: userId },
-    select: { creatorProfile: { select: { name: true } }, freelancerProfile: { select: { name: true } } },
+    select: { role: true, creatorProfile: { select: { name: true } }, freelancerProfile: { select: { name: true } }, brandProfile: { select: { name: true } } },
   });
-  const senderName = senderUser?.creatorProfile?.name || senderUser?.freelancerProfile?.name || 'Someone';
+  const senderName = displayName(senderUser);
   await push.sendToUser(otherUserId, (t) =>
     push.notificationMessage(
       t,
@@ -383,9 +386,9 @@ async function toggleReaction(userId, conversationId, messageId, emoji) {
   if (isAdding) {
     const reactorUser = await prisma.user.findUnique({
       where: { id: userId },
-      select: { creatorProfile: { select: { name: true } }, freelancerProfile: { select: { name: true } } },
+      select: { role: true, creatorProfile: { select: { name: true } }, freelancerProfile: { select: { name: true } }, brandProfile: { select: { name: true } } },
     });
-    const reactorName = reactorUser?.creatorProfile?.name || reactorUser?.freelancerProfile?.name || 'Someone';
+    const reactorName = displayName(reactorUser);
     await push.sendToUser(otherUserId, (t) =>
       push.notificationMessage(
         t,
@@ -416,6 +419,7 @@ async function deleteMessage(userId, conversationId, messageId) {
 async function openConversationWith(userId, otherUserId) {
   if (userId === otherUserId) throw ApiError.badRequest('Cannot converse with yourself');
   await assertNotBlocked(userId, otherUserId);
+  await assertNoAgencyContact(userId, otherUserId);
 
   const pair = orderedPair(userId, otherUserId);
   const existing = await prisma.conversation.findUnique({

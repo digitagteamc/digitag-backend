@@ -1,5 +1,5 @@
 const { Router } = require('express');
-const rateLimit = require('express-rate-limit');
+const { createRateLimiter } = require('../../utils/rateLimiter');
 const controller = require('./admin.controller');
 const { authenticateAdmin, requireSuperAdmin } = require('../../middlewares/adminAuthMiddleware');
 const { validateRequest } = require('../../middlewares/validateMiddleware');
@@ -11,11 +11,9 @@ const webStoreSchemas = require('../webStore/webStore.validation');
 
 const router = Router();
 
-const adminLoginLimiter = rateLimit({
+const adminLoginLimiter = createRateLimiter('admin-login', {
   windowMs: 15 * 60 * 1000,
   max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
   message: { success: false, message: 'Too many login attempts. Try again later.' },
 });
 
@@ -34,7 +32,7 @@ router.post('/2fa/setup', controller.setupTwoFactor);
 // POST /admin/2fa/enable — confirm with a code to turn it on
 router.post('/2fa/enable', validateRequest({ body: v.twoFactorCode }), controller.enableTwoFactor);
 // POST /admin/2fa/disable
-router.post('/2fa/disable', controller.disableTwoFactor);
+router.post('/2fa/disable', adminLoginLimiter, validateRequest({ body: v.twoFactorCode }), controller.disableTwoFactor);
 
 // Team management — Super Admin only
 // GET /admin/team

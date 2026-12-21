@@ -5,24 +5,37 @@ const app = require('./app');
 const env = require('./config/env');
 const logger = require('./utils/logger');
 const { connectDb, disconnectDb } = require('./config/db');
+const cache = require('./services/cache/cache.service');
 const { schedulePruneRefreshTokens } = require('./jobs/pruneRefreshTokens');
 const { scheduleSendBroadcasts } = require('./jobs/sendScheduledBroadcasts');
+const { scheduleCampaignHousekeeping } = require('./jobs/campaignHousekeeping');
+const { scheduleCampaignDigest } = require('./jobs/campaignDigest');
+const { scheduleAdRequestReminders } = require('./jobs/adRequestReminders');
 const { scheduleInstagramTokenKeeper } = require('./jobs/instagramTokenKeeper');
 
 async function bootstrap() {
+  for (const warning of env.configWarnings) logger.warn(`[config] ${warning}`);
   await connectDb();
   schedulePruneRefreshTokens();
   scheduleSendBroadcasts();
+  scheduleCampaignHousekeeping();
+  scheduleCampaignDigest();
+  scheduleAdRequestReminders();
   scheduleInstagramTokenKeeper();
 
   const server = app.listen(env.PORT, () => {
     logger.info(`DigiTag API running on port ${env.PORT} [${env.NODE_ENV}]`);
   });
+  // Keep idle connections open longer than the load balancer does (ALB
+  // default idle timeout: 60s). With Node's 5s default, Node closes a socket
+  // the ALB still considers reusable and the next request on it gets a 502.
+  server.keepAliveTimeout = 65 * 1000;
+  server.headersTimeout = 66 * 1000;
 
   const shutdown = async (signal) => {
     logger.info(`${signal} received. Shutting down...`);
     server.close(async () => {
-      await disconnectDb();
+      await Promise.allSettled([disconnectDb(), cache.disconnect()]);
       process.exit(0);
     });
     setTimeout(() => process.exit(1), 10000).unref();

@@ -1,12 +1,12 @@
 const { prisma } = require('../../config/db');
 const { ApiError } = require('../../utils/apiResponse');
 const cache = require('../../services/cache/cache.service');
+const { buildPaginationMeta } = require('../../utils/pagination');
 
 const userInclude = {
   select: {
     id: true,
     role: true,
-    mobileNumber: true,
     isPremium: true,
     creatorProfile: { select: { name: true, profilePicture: true, location: true, bio: true } },
     freelancerProfile: { select: { name: true, profilePicture: true, location: true, bio: true } },
@@ -84,13 +84,19 @@ async function unblock(blockerId, blockedId) {
   return { unblocked: true };
 }
 
-async function listBlocked(blockerId) {
-  const rows = await prisma.block.findMany({
-    where: { blockerId },
-    include: { blocked: userInclude },
-    orderBy: { createdAt: 'desc' },
-  });
-  return rows.map((r) => shapeUser(r.blocked));
+async function listBlocked(blockerId, paging = null) {
+  const where = { blockerId };
+  const [rows, total] = await Promise.all([
+    prisma.block.findMany({
+      where,
+      include: { blocked: userInclude },
+      orderBy: { createdAt: 'desc' },
+      ...(paging ? { skip: paging.skip, take: paging.take } : {}),
+    }),
+    paging ? prisma.block.count({ where }) : null,
+  ]);
+  const users = rows.map((r) => shapeUser(r.blocked));
+  return paging ? { items: users, meta: buildPaginationMeta({ total, page: paging.page, limit: paging.limit }) } : users;
 }
 
 async function status(blockerId, blockedId) {

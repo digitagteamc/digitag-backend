@@ -2,7 +2,7 @@ const OtpProvider = require('./otp.provider');
 const logger = require('../../utils/logger');
 
 class MockOtpProvider extends OtpProvider {
-  async send({ mobileNumber, countryCode, code, purpose }) {
+  async send({ mobileNumber, countryCode, purpose }) {
     logger.info('[MockOtpProvider] OTP generated', {
       to: `${countryCode}${mobileNumber}`,
       purpose,

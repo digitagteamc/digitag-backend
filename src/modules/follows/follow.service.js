@@ -5,15 +5,16 @@ const { assertNotBlocked, isBlockedBetween } = require('../blocks/block.service'
 const push = require('../../services/push/push.service');
 const categoryService = require('../categories/category.service');
 const { parsePagination, buildPaginationMeta } = require('../../utils/pagination');
+const { withRatings } = require('../reviews/review.service');
+const { RELATED_CATEGORY_SLUGS } = require('../../constants/categoryAliases');
 
 const userInclude = {
   select: {
     id: true,
     role: true,
-    mobileNumber: true,
     isPremium: true,
-    creatorProfile: { select: { name: true, profilePicture: true, location: true, bio: true, categories: true, instagramHandle: true, twitterHandle: true, facebookHandle: true } },
-    freelancerProfile: { select: { name: true, profilePicture: true, location: true, bio: true, categories: true, skills: true, instagramHandle: true, twitterHandle: true, facebookHandle: true } },
+    creatorProfile: { select: { name: true, profilePicture: true, location: true, bio: true, categories: true, languages: true, instagramHandle: true, instagramFollowers: true, youtubeHandle: true, youtubeFollowers: true, twitterHandle: true, facebookHandle: true } },
+    freelancerProfile: { select: { name: true, profilePicture: true, location: true, bio: true, categories: true, languages: true, skills: true, instagramHandle: true, instagramFollowers: true, twitterHandle: true, facebookHandle: true } },
   },
 };
 
@@ -38,6 +39,10 @@ function shapeUser(u, categoryMap) {
     instagramHandle: profile?.instagramHandle || null,
     twitterHandle: profile?.twitterHandle || null,
     facebookHandle: profile?.facebookHandle || null,
+    youtubeHandle: profile?.youtubeHandle || null,
+    instagramFollowers: profile?.instagramFollowers ?? null,
+    youtubeFollowers: profile?.youtubeFollowers ?? null,
+    languages: Array.isArray(profile?.languages) ? profile.languages : [],
   };
 }
 
@@ -87,29 +92,43 @@ async function unfollow(followerId, followingId) {
 // when viewing your own. While either side has blocked the other, that
 // person's followers/following stay hidden from the blocked party; the
 // blocker themselves can still browse the blocked user's profile freely.
-async function listFollowing(userId, viewerId) {
-  if (viewerId && viewerId !== userId && (await isBlockedBetween(userId, viewerId))) return [];
-  const rows = await prisma.follow.findMany({
-    // A deleted/suspended account shouldn't keep appearing in someone else's
-    // following/followers list — same status check as everywhere else.
-    where: { followerId: userId, following: { status: 'ACTIVE' } },
-    include: { following: userInclude },
-    orderBy: { createdAt: 'desc' },
-  });
-  return rows.map((r) => shapeUser(r.following));
+async function listFollowing(userId, viewerId, paging = null) {
+  const empty = paging ? { items: [], meta: buildPaginationMeta({ total: 0, page: paging.page, limit: paging.limit }) } : [];
+  if (viewerId && viewerId !== userId && (await isBlockedBetween(userId, viewerId))) return empty;
+  // A deleted/suspended account shouldn't keep appearing in someone else's
+  // following/followers list — same status check as everywhere else.
+  const where = { followerId: userId, following: { status: 'ACTIVE' } };
+  const [rows, total] = await Promise.all([
+    prisma.follow.findMany({
+      where,
+      include: { following: userInclude },
+      orderBy: { createdAt: 'desc' },
+      ...(paging ? { skip: paging.skip, take: paging.take } : {}),
+    }),
+    paging ? prisma.follow.count({ where }) : null,
+  ]);
+  const users = rows.map((r) => shapeUser(r.following));
+  return paging ? { items: users, meta: buildPaginationMeta({ total, page: paging.page, limit: paging.limit }) } : users;
 }
 
-async function listFollowers(userId, viewerId) {
-  if (viewerId && viewerId !== userId && (await isBlockedBetween(userId, viewerId))) return [];
-  const rows = await prisma.follow.findMany({
-    where: { followingId: userId, follower: { status: 'ACTIVE' } },
-    include: { follower: userInclude },
-    orderBy: { createdAt: 'desc' },
-  });
-  return rows.map((r) => shapeUser(r.follower));
+async function listFollowers(userId, viewerId, paging = null) {
+  const empty = paging ? { items: [], meta: buildPaginationMeta({ total: 0, page: paging.page, limit: paging.limit }) } : [];
+  if (viewerId && viewerId !== userId && (await isBlockedBetween(userId, viewerId))) return empty;
+  const where = { followingId: userId, follower: { status: 'ACTIVE' } };
+  const [rows, total] = await Promise.all([
+    prisma.follow.findMany({
+      where,
+      include: { follower: userInclude },
+      orderBy: { createdAt: 'desc' },
+      ...(paging ? { skip: paging.skip, take: paging.take } : {}),
+    }),
+    paging ? prisma.follow.count({ where }) : null,
+  ]);
+  const users = rows.map((r) => shapeUser(r.follower));
+  return paging ? { items: users, meta: buildPaginationMeta({ total, page: paging.page, limit: paging.limit }) } : users;
 }
 
-async function listSuggestions(userId, { page, limit } = {}) {
+async function listSuggestions(userId, { page, limit, role, location, categorySlug } = {}) {
   // Was a flat take-only fetch with no page concept at all — every call
   // returned the exact same top-N recent signups, so a caller wanting more
   // had no way to actually get more, only a bigger single batch. Real
@@ -130,11 +149,24 @@ async function listSuggestions(userId, { page, limit } = {}) {
   const excludeIds = new Set([userId, ...following.map((f) => f.followingId)]);
 
   const where = {
-    role: { in: targetRoles },
+    // Optional filters the app's "browse people" screen sends (people-results):
+    // narrow to one of the viewer's target roles, a city, and/or a category.
+    role: { in: role && targetRoles.includes(role) ? [role] : targetRoles },
     status: 'ACTIVE',
     isProfileCompleted: true,
     id: { notIn: Array.from(excludeIds) },
   };
+  const profileFilters = [];
+  const city = typeof location === 'string' ? location.trim() : '';
+  if (city) profileFilters.push({ location: { contains: city, mode: 'insensitive' } });
+  if (categorySlug) {
+    const category = await categoryService.getCategoryBySlug(categorySlug);
+    profileFilters.push({ OR: [{ categoryId: category.id }, { categories: { has: category.id } }] });
+  }
+  if (profileFilters.length) {
+    const match = { AND: profileFilters };
+    where.OR = [{ creatorProfile: match }, { freelancerProfile: match }];
+  }
 
   const [total, candidates] = await Promise.all([
     prisma.user.count({ where }),
@@ -155,7 +187,7 @@ async function listSuggestions(userId, { page, limit } = {}) {
   );
 
   return {
-    data: candidates.map((c) => shapeUser(c, categoryMap)),
+    data: await withRatings(candidates.map((c) => shapeUser(c, categoryMap))),
     meta: buildPaginationMeta({ total, page: p, limit: l }),
   };
 }
@@ -171,17 +203,28 @@ async function listByCategory(user, { categorySlug, page, limit } = {}) {
   const category = await categoryService.getCategoryBySlug(categorySlug);
   const { skip, take, page: p, limit: l } = parsePagination({ page, limit }, { limit: 30, maxLimit: 100 });
 
-  // Same "opposite role" convention feed.service.js uses — a guest (no
-  // user) gets the same default browsing experience as an unregistered
-  // visitor sees elsewhere: Creator-style tabs, i.e. Freelancer profiles.
-  const targetRoles = user ? (OPPOSITE_FEED_ROLE[user.role] || []) : OPPOSITE_FEED_ROLE[ROLES.CREATOR];
+  // A category belongs to one role (applicableRoles): "Lifestyle & Living" lists
+  // Creators, "Photography" lists Freelancers — whoever is browsing. (It used to
+  // follow the feed's "opposite role" rule, so a Creator opening a Creator
+  // category always got an empty list.) Categories without roles fall back to
+  // that old rule.
+  const categoryRoles = (category.applicableRoles || []).filter((r) => LISTABLE_ROLES.includes(r));
+  const targetRoles = categoryRoles.length
+    ? categoryRoles
+    : user ? (OPPOSITE_FEED_ROLE[user.role] || []) : OPPOSITE_FEED_ROLE[ROLES.CREATOR];
 
   const excludeIds = user ? [user.id] : [];
   // Checks both the single primary categoryId and the multi-select
   // categories[] array — a profile with several categories (freelancers
   // especially) still matches on any one of them, not just whichever
   // happens to be "primary".
-  const categoryMatch = { OR: [{ categoryId: category.id }, { categories: { has: category.id } }] };
+  // Plus older categories that mean the same thing (constants/categoryAliases.js).
+  const related = RELATED_CATEGORY_SLUGS[category.slug] || [];
+  const relatedIds = related.length
+    ? (await prisma.category.findMany({ where: { slug: { in: related } }, select: { id: true } })).map((c) => c.id)
+    : [];
+  const categoryIds = [category.id, ...relatedIds];
+  const categoryMatch = { OR: [{ categoryId: { in: categoryIds } }, { categories: { hasSome: categoryIds } }] };
 
   const where = {
     role: { in: targetRoles },
@@ -207,9 +250,176 @@ async function listByCategory(user, { categorySlug, page, limit } = {}) {
   );
 
   return {
-    data: candidates.map((c) => shapeUser(c, categoryMap)),
+    data: await withRatings(candidates.map((c) => shapeUser(c, categoryMap))),
     meta: buildPaginationMeta({ total, page: p, limit: l }),
   };
+}
+
+// ── Home sections (Top Creators, Star Creators, Creators by location) ──────
+
+const LISTABLE_ROLES = [ROLES.CREATOR, ROLES.FREELANCER];
+
+function listableWhere(role, viewer) {
+  return {
+    role,
+    status: 'ACTIVE',
+    isProfileCompleted: true,
+    ...(viewer ? { id: { not: viewer.id } } : {}),
+  };
+}
+
+// "Verified" on people lists = finished Instagram DM verification (User.isVerified only
+// means the phone number passed OTP, which is true for nearly everyone).
+const IG_VERIFIED = { instagramVerifications: { some: { status: 'VERIFIED' } } };
+const igVerifiedSelect = { instagramVerifications: { where: { status: 'VERIFIED' }, select: { id: true }, take: 1 } };
+const isIgVerified = (u) => Boolean(u.instagramVerifications?.length);
+
+/**
+ * Most-followed users of one role. `featured` puts Instagram-verified users first
+ * (Star Creators) and still fills the list with the most-followed rest, so the
+ * section is never empty just because few accounts are verified yet.
+ */
+async function listTop(viewer, { role = ROLES.CREATOR, featured = false, limit = 12 } = {}) {
+  const targetRole = LISTABLE_ROLES.includes(role) ? role : ROLES.CREATOR;
+  const take = Math.min(Math.max(Number(limit) || 12, 1), 100);
+  const isFeatured = featured === true || featured === 'true';
+  const orderBy = [{ followers: { _count: 'desc' } }, { createdAt: 'desc' }];
+  const where = listableWhere(targetRole, viewer);
+  const select = {
+    ...userInclude.select,
+    ...igVerifiedSelect,
+    _count: { select: { followers: true, posts: true } },
+  };
+  const rows = isFeatured
+    ? await prisma.user.findMany({ where: { ...where, ...IG_VERIFIED }, orderBy, take, select })
+    : [];
+  if (rows.length < take) {
+    const seen = rows.map((r) => r.id);
+    const more = await prisma.user.findMany({
+      where: seen.length ? { AND: [where, { id: { notIn: seen } }] } : where,
+      orderBy,
+      take: take - rows.length,
+      select,
+    });
+    rows.push(...more);
+  }
+  const categoryMap = await categoryService.resolveCategoryMap(
+    rows.flatMap((u) => (u.creatorProfile || u.freelancerProfile)?.categories || []),
+  );
+  return withRatings(rows.map(({ instagramVerifications, ...u }) => ({
+    ...shapeUser(u, categoryMap),
+    isVerified: isIgVerified({ instagramVerifications }),
+    followerCount: u._count.followers,
+    postCount: u._count.posts,
+  })));
+}
+
+/**
+ * "Similar Profiles" on a creator/freelancer page: same role, sharing at least
+ * one category, most-followed first. Topped up with the most-followed of that
+ * role when too few share a category, so the section isn't empty for new niches.
+ */
+async function listSimilar(viewer, userId, { limit = 6 } = {}) {
+  const take = Math.min(Math.max(Number(limit) || 6, 1), 20);
+  const target = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, role: true, creatorProfile: { select: { categories: true } }, freelancerProfile: { select: { categories: true } } },
+  });
+  if (!target || !LISTABLE_ROLES.includes(target.role)) throw ApiError.notFound('User not found');
+
+  const blocks = viewer
+    ? await prisma.block.findMany({
+        where: { OR: [{ blockerId: viewer.id }, { blockedId: viewer.id }] },
+        select: { blockerId: true, blockedId: true },
+      })
+    : [];
+  const exclude = [target.id, ...(viewer ? [viewer.id] : []), ...blocks.map((b) => (b.blockerId === viewer.id ? b.blockedId : b.blockerId))];
+
+  const base = { role: target.role, status: 'ACTIVE', isProfileCompleted: true, id: { notIn: exclude } };
+  const categories = (target.creatorProfile || target.freelancerProfile)?.categories || [];
+  const profileKey = target.role === ROLES.CREATOR ? 'creatorProfile' : 'freelancerProfile';
+  const select = { ...userInclude.select, ...igVerifiedSelect, _count: { select: { followers: true, posts: true } } };
+  const orderBy = [{ followers: { _count: 'desc' } }, { createdAt: 'desc' }];
+
+  const rows = categories.length
+    ? await prisma.user.findMany({ where: { ...base, [profileKey]: { categories: { hasSome: categories } } }, orderBy, take, select })
+    : [];
+  if (rows.length < take) {
+    const more = await prisma.user.findMany({
+      where: { ...base, id: { notIn: [...exclude, ...rows.map((r) => r.id)] } },
+      orderBy,
+      take: take - rows.length,
+      select,
+    });
+    rows.push(...more);
+  }
+
+  const categoryMap = await categoryService.resolveCategoryMap(
+    rows.flatMap((u) => (u.creatorProfile || u.freelancerProfile)?.categories || []),
+  );
+  return withRatings(rows.map(({ instagramVerifications, ...u }) => ({
+    ...shapeUser(u, categoryMap),
+    isVerified: isIgVerified({ instagramVerifications }),
+    followerCount: u._count.followers,
+    postCount: u._count.posts,
+  })));
+}
+
+/** "Hyderabad, Telangana" / " hyderabad " → "Hyderabad". */
+function cityOf(location) {
+  const first = String(location || '').split(',')[0].replace(/\s+/g, ' ').trim();
+  if (!first) return null;
+  return first.toLowerCase().replace(/\b\p{L}/gu, (c) => c.toUpperCase());
+}
+
+async function viewerCity(viewer) {
+  if (!viewer) return null;
+  const u = await prisma.user.findUnique({
+    where: { id: viewer.id },
+    select: {
+      creatorProfile: { select: { location: true } },
+      freelancerProfile: { select: { location: true } },
+      brandProfile: { select: { city: true } },
+    },
+  });
+  return cityOf(u?.brandProfile?.city || u?.creatorProfile?.location || u?.freelancerProfile?.location);
+}
+
+/**
+ * How many listable users of a role are in each city (parsed from the
+ * free-text profile location), plus the viewer's own city as `near`.
+ */
+async function listCities(viewer, { role = ROLES.CREATOR, limit = 12 } = {}) {
+  const targetRole = LISTABLE_ROLES.includes(role) ? role : ROLES.CREATOR;
+  const profileModel = targetRole === ROLES.FREELANCER ? prisma.freelancerProfile : prisma.creatorProfile;
+  const [profiles, total] = await Promise.all([
+    profileModel.findMany({
+      where: { location: { not: null }, user: listableWhere(targetRole, null) },
+      select: { location: true, categoryId: true, categories: true },
+      take: 20000,
+    }),
+    // Everyone listable of this role, located or not (the home's "N creators" line).
+    prisma.user.count({ where: listableWhere(targetRole, null) }),
+  ]);
+
+  const byCity = new Map();
+  for (const p of profiles) {
+    const city = cityOf(p.location);
+    if (!city) continue;
+    const entry = byCity.get(city) || { city, count: 0, categories: new Set() };
+    entry.count += 1;
+    if (p.categoryId) entry.categories.add(p.categoryId);
+    for (const c of p.categories || []) entry.categories.add(c);
+    byCity.set(city, entry);
+  }
+  const all = [...byCity.values()]
+    .map(({ city, count, categories }) => ({ city, count, categoryCount: categories.size }))
+    .sort((a, b) => b.count - a.count || a.city.localeCompare(b.city));
+
+  const mine = await viewerCity(viewer);
+  const near = mine ? (all.find((c) => c.city === mine) || { city: mine, count: 0, categoryCount: 0 }) : null;
+  const take = Math.min(Math.max(Number(limit) || 12, 1), 30);
+  return { total, near, cities: all.filter((c) => c.city !== near?.city).slice(0, take) };
 }
 
 async function status(followerId, followingId) {
@@ -220,11 +430,17 @@ async function status(followerId, followingId) {
 }
 
 module.exports = {
+  userInclude,
+  shapeUser,
   follow,
   unfollow,
   listFollowing,
   listFollowers,
   listSuggestions,
   listByCategory,
+  listTop,
+  listSimilar,
+  listCities,
+  cityOf,
   status,
 };

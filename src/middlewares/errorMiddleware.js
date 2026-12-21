@@ -9,7 +9,6 @@ function notFoundHandler(_req, res) {
   return failure(res, { statusCode: STATUS.NOT_FOUND, message: MESSAGES.GENERIC.NOT_FOUND });
 }
 
-// eslint-disable-next-line no-unused-vars
 function errorHandler(err, req, res, _next) {
   // Prisma known errors
   if (err && err.code && typeof err.code === 'string' && err.code.startsWith('P')) {
@@ -37,6 +36,15 @@ function errorHandler(err, req, res, _next) {
   // to Sentry, or every flaky connection shows up as a false alarm.
   if (err && err.type === 'request.aborted') {
     return failure(res, { statusCode: STATUS.BAD_REQUEST, message: 'Request aborted' });
+  }
+
+  // Malformed JSON / oversized body from express.json(): the client's fault, not a server error.
+  // These used to fall through to a 500 + Sentry alert (bots probing the API send junk bodies).
+  if (err && err.type === 'entity.parse.failed') {
+    return failure(res, { statusCode: STATUS.BAD_REQUEST, message: 'Invalid JSON body' });
+  }
+  if (err && err.type === 'entity.too.large') {
+    return failure(res, { statusCode: 413, message: 'Request body too large' });
   }
 
   if (err instanceof ApiError || (err && err.isOperational)) {
