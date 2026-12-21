@@ -8,7 +8,9 @@
 --
 -- BrandRequirement only ever existed in that reverted module, so it marks a database that
 -- still has the leftovers. Anywhere else (dev, fresh databases) this migration does nothing.
--- It refuses to drop anything that holds data: it raises an error before changing anything.
+-- Old BrandProfile rows are kept: copied to "_LegacyBrandProfile" here and moved into the
+-- new BrandProfile table by 20261221130000_restore_legacy_brand_profiles. Every other
+-- leftover must be empty, or this raises an error before changing anything.
 DO $$
 DECLARE
   n bigint;
@@ -18,7 +20,6 @@ BEGIN
   END IF;
 
   SELECT (SELECT count(*) FROM "BrandRequirement")
-       + (SELECT count(*) FROM "BrandProfile")
        + COALESCE((SELECT count(*) FROM "Celebrity"), 0)
        + COALESCE((SELECT count(*) FROM "YoutubeChannel"), 0)
        + COALESCE((SELECT count(*) FROM "AdType"), 0)
@@ -40,6 +41,16 @@ BEGIN
   ) d;
   IF n > 0 THEN
     RAISE EXCEPTION '% duplicate (senderId, receiverId, postId) collaboration group(s); resolve before restoring the unique index', n;
+  END IF;
+
+  -- Keep old brand profiles (plain copy: no constraints or index names that would clash with
+  -- the new BrandProfile; enum stored as text so the old enum type can be dropped).
+  IF to_regclass('public."BrandProfile"') IS NOT NULL THEN
+    CREATE TABLE "_LegacyBrandProfile" AS
+      SELECT id, "userId", name, email, "profilePicture", "profilePictureKey", bio, location,
+             pan, gstin, city, state, website, "tagId", "approvalStatus"::text AS "approvalStatus",
+             "rejectionReason", "reviewedAt", "createdAt", "updatedAt"
+      FROM "BrandProfile";
   END IF;
 
   ALTER TABLE "Collaboration" DROP CONSTRAINT IF EXISTS "Collaboration_requirementId_fkey";
