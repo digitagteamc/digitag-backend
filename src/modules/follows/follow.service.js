@@ -202,10 +202,15 @@ async function listByCategory(user, { categorySlug, page, limit } = {}) {
   const category = await categoryService.getCategoryBySlug(categorySlug);
   const { skip, take, page: p, limit: l } = parsePagination({ page, limit }, { limit: 30, maxLimit: 100 });
 
-  // Same "opposite role" convention feed.service.js uses — a guest (no
-  // user) gets the same default browsing experience as an unregistered
-  // visitor sees elsewhere: Creator-style tabs, i.e. Freelancer profiles.
-  const targetRoles = user ? (OPPOSITE_FEED_ROLE[user.role] || []) : OPPOSITE_FEED_ROLE[ROLES.CREATOR];
+  // A category belongs to one role (applicableRoles): "Lifestyle & Living" lists
+  // Creators, "Photography" lists Freelancers — whoever is browsing. (It used to
+  // follow the feed's "opposite role" rule, so a Creator opening a Creator
+  // category always got an empty list.) Categories without roles fall back to
+  // that old rule.
+  const categoryRoles = (category.applicableRoles || []).filter((r) => LISTABLE_ROLES.includes(r));
+  const targetRoles = categoryRoles.length
+    ? categoryRoles
+    : user ? (OPPOSITE_FEED_ROLE[user.role] || []) : OPPOSITE_FEED_ROLE[ROLES.CREATOR];
 
   const excludeIds = user ? [user.id] : [];
   // Checks both the single primary categoryId and the multi-select
