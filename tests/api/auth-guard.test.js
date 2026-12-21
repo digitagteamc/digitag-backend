@@ -45,6 +45,16 @@ const PUBLIC = new Set([
   'POST /api/v1/crm/login',
   'POST /api/v1/crm/signup', // public "List your channel" form; channel stays hidden until TeamC approves
   'POST /api/v1/celebrity-applications/',
+  // Website (merged from main): Firebase-token login/signup, public rate-limited forms, store catalog
+  'POST /api/v1/auth/web-login',
+  'POST /api/v1/auth/web-signup',
+  'POST /api/v1/creator-onboarding/',
+  'POST /api/v1/ad-surveys/',
+  'GET /api/v1/web-store/catalog',
+  // Team Connect server-to-server API: guarded by the X-Server-Key header, not a user token
+  'GET /api/v1/integrations/purchases',
+  'GET /api/v1/integrations/users',
+  'GET /api/v1/integrations/users/:id',
 ]);
 
 test('route inventory is non-trivial', () => {

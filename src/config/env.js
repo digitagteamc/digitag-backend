@@ -110,6 +110,18 @@ const env = {
   // works for anyone but app admins/testers. Flip to 'true' once approved.
   FACEBOOK_PAGES_ENABLED: optional('FACEBOOK_PAGES_ENABLED') === 'true',
 
+  // Team Connect (runs the work for website package / service buyers). Unset = off.
+  // TEAMC_WEBHOOK_URL gets each purchase.paid, signed with TEAMC_WEBHOOK_SECRET; Team Connect
+  // reads purchases back with TEAMC_SERVER_KEY. The secrets must match Team Connect's
+  // DIGITAG_WEBHOOK_SECRET and DIGITAG_SERVER_KEY.
+  TEAM_CONNECT: {
+    webhookUrl: optional('TEAMC_WEBHOOK_URL'),
+    webhookSecret: optional('TEAMC_WEBHOOK_SECRET'),
+    serverKey: optional('TEAMC_SERVER_KEY'),
+    // Plans and prices come from here (Team Connect → Creators → Plans).
+    catalogUrl: optional('TEAMC_CATALOG_URL'),
+  },
+
   // Agora
   AGORA_APP_ID: optional('AGORA_APP_ID'),
   AGORA_APP_CERTIFICATE: optional('AGORA_APP_CERTIFICATE'),
@@ -156,6 +168,9 @@ const env = {
   EMAIL_PROVIDER: optional('EMAIL_PROVIDER', 'mock'),
   EMAIL_FROM: optional('EMAIL_FROM', 'DigiTag <verify@thedigitag.ai>'),
   RESEND_API_KEY: optional('RESEND_API_KEY'),
+  // Comma-separated addresses that get operational alerts (e.g. the Instagram
+  // verification token stopped working). Empty = alerts go to logs + Sentry only.
+  ALERT_EMAILS: optional('ALERT_EMAILS', ''),
   EMAIL_OTP_LENGTH: toInt(process.env.EMAIL_OTP_LENGTH, 6),
   EMAIL_OTP_EXPIRY_MINUTES: toInt(process.env.EMAIL_OTP_EXPIRY_MINUTES, 10),
   EMAIL_OTP_MAX_ATTEMPTS: toInt(process.env.EMAIL_OTP_MAX_ATTEMPTS, 5),

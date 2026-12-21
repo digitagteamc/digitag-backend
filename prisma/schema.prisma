@@ -247,6 +247,8 @@ model User {
   blockedBy Block[] @relation("BlockBlocked")
 
   subscription           Subscription?
+  webPurchases           WebPurchase[]
+  webSignup              WebSignup?
   instagramVerifications InstagramVerification[]
   celebrityFollows       CelebrityFollow[]
   celebrityRequests      CelebrityRequest[]
@@ -1489,4 +1491,169 @@ model CollabReview {
 
   @@unique([collaborationId, reviewerId])
   @@index([revieweeId, isHidden])
+}
+
+// Creator onboarding form on the website (/creator-onboarding-frm1). A
+// telecaller confirms the creator over the phone, then sends them the link;
+// the creator fills personal + social details and signs the agreement there.
+// Not tied to a User row — the creator may not have the app yet. Every
+// submission is kept (no upsert) so each signed agreement stays on record.
+model CreatorOnboarding {
+  id                 String    @id @default(uuid())
+  fullName           String
+  mobileNumber       String
+  email              String
+  dateOfBirth        DateTime?
+  gender             String?
+  city               String
+  state              String
+  languages          String?
+  category           String
+  bio                String?
+  instagramUrl       String?
+  instagramFollowers Int?
+  youtubeUrl         String?
+  youtubeSubscribers Int?
+  facebookUrl        String?
+  twitterUrl         String?
+  linkedinUrl        String?
+  otherSocialUrl     String?
+  referredBy         String?
+  agreementVersion   String
+  signedName         String
+  signatureImage     String
+  agreedAt           DateTime
+  ipAddress          String?
+  userAgent          String?
+  createdAt          DateTime  @default(now())
+
+  @@index([createdAt])
+  @@index([mobileNumber])
+}
+
+// Chat-style lead survey on the website (/harsha-ad-survey), linked from paid
+// ads. `survey` is the page slug so the same table can back future ad
+// surveys. Not tied to a User row — most respondents don't have the app yet.
+model AdSurveyResponse {
+  id               String   @id @default(uuid())
+  survey           String
+  fullName         String
+  mobileNumber     String
+  email            String
+  city             String
+  pageName         String
+  profileLink      String
+  creatorType      String
+  platforms        String[]
+  contentType      String
+  services         String[]
+  videosPerMonth   String?
+  languages        String[]
+  serviceDuration  String
+  monthlyBudget    String
+  startTimeline    String
+  references       String?
+  additionalNotes  String?
+  utmSource        String?
+  utmMedium        String?
+  utmCampaign      String?
+  ref              String?
+  ipAddress        String?
+  userAgent        String?
+  createdAt        DateTime @default(now())
+
+  @@index([survey, createdAt])
+  @@index([mobileNumber])
+}
+
+// One-time Razorpay purchases from the website's /subscription page: the four
+// monthly creator packages (30 days each, paid upfront, renewed by paying
+// again) and the single "additional services". Separate from Subscription,
+// which is the app's auto-renewing Premium plan. Amounts are in paise and
+// snapshotted at purchase time so later price changes never rewrite history.
+model WebPurchase {
+  id                String            @id @default(uuid())
+  userId            String
+  itemType          WebPurchaseType
+  itemKey           String
+  itemName          String
+  baseAmount        Int
+  gstAmount         Int
+  totalAmount       Int
+  currency          String            @default("INR")
+  status            WebPurchaseStatus @default(CREATED)
+  razorpayOrderId   String            @unique
+  razorpayPaymentId String?           @unique
+  // Packages only: the 30 days this payment covers. Buying again while a
+  // package is running starts the new period when the current one ends.
+  periodStart       DateTime?
+  periodEnd         DateTime?
+  paidAt            DateTime?
+  // Billing details for the GST invoice (optional, for businesses).
+  gstin             String?
+  businessName      String?
+  // Contact snapshot at purchase time, so admin sees who paid even if the
+  // profile changes later.
+  customerName      String?
+  customerPhone     String
+  customerEmail     String?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, status])
+  @@index([status, createdAt])
+}
+
+enum WebPurchaseType {
+  PACKAGE
+  SERVICE
+}
+
+enum WebPurchaseStatus {
+  CREATED
+  PAID
+  FAILED
+}
+
+// Third-party access tokens the backend keeps alive by itself. Today: the
+// @digitagapp Instagram token used to read who sent a verification DM. It
+// expires after ~60 days and dies at once if the account's password changes,
+// so a job renews it weekly and checks it every 6 hours (jobs/instagramTokenKeeper.js).
+// A new token pasted into .env always wins: envFingerprint is the hash of the
+// .env value this row was last seeded from.
+model IntegrationToken {
+  key             String    @id
+  token           String
+  envFingerprint  String?
+  expiresAt       DateTime?
+  refreshedAt     DateTime?
+  checkedAt       DateTime?
+  healthy         Boolean   @default(true)
+  lastError       String?
+  accountUsername String?
+  alertedAt       DateTime?
+  // Lease so only one PM2 cluster worker runs the job at a time.
+  jobLeaseUntil   DateTime?
+  updatedAt       DateTime  @updatedAt
+}
+
+// Someone who created their Digitag account on the website (checkout on
+// /subscription) instead of in the app. Only the account + role are created
+// there, deliberately NOT a Creator/Freelancer profile: the app treats a
+// profile with a name as complete and would skip its own signup steps. The
+// details typed on the website live here instead; when the person logs into
+// the app with the same number, it's the same account and the app asks them
+// to finish their profile. Brand and Agency (no app profiles yet) also keep
+// their name/company here.
+model WebSignup {
+  userId      String   @id
+  role        UserRole
+  name        String
+  email       String
+  companyName String?
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

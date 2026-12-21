@@ -4,6 +4,10 @@ const MESSAGES = require('../../constants/messages');
 const STATUS = require('../../constants/statusCodes');
 const service = require('./admin.service');
 const uploadService = require('../uploads/upload.service');
+const creatorOnboardingService = require('../creatorOnboarding/creatorOnboarding.service');
+const adSurveyService = require('../adSurvey/adSurvey.service');
+const webStoreService = require('../webStore/webStore.service');
+const instagramToken = require('../../services/instagram/instagramToken.service');
 
 // ─── Auth ─────────────────────────────────────────────────────────────────────
 
@@ -294,6 +298,58 @@ const checkinEventRegistration = asyncHandler(async (req, res) => {
   return success(res, { message: data.alreadyCheckedIn ? 'Already checked in' : 'Checked in', data });
 });
 
+// ─── Creator onboarding form ────────────────────────────────────────────────
+
+const getCreatorOnboardings = asyncHandler(async (req, res) => {
+  const { items, meta } = await creatorOnboardingService.adminList(req.query);
+  return success(res, { message: MESSAGES.GENERIC.FETCHED, data: items, meta });
+});
+
+// ─── Ad lead surveys ────────────────────────────────────────────────────────
+
+const getAdSurveyResponses = asyncHandler(async (req, res) => {
+  const { items, meta } = await adSurveyService.adminList(req.query);
+  return success(res, { message: MESSAGES.GENERIC.FETCHED, data: items, meta });
+});
+
+const exportAdSurveyCsv = asyncHandler(async (req, res) => {
+  const csv = await adSurveyService.exportCsv(req.query);
+  const name = `${req.query.survey || 'ad-survey'}-${new Date().toISOString().slice(0, 10)}.csv`;
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+  res.send(csv);
+});
+
+// ─── Website purchases ──────────────────────────────────────────────────────
+
+const getWebPurchases = asyncHandler(async (req, res) => {
+  const { items, meta } = await webStoreService.adminList(req.query);
+  return success(res, { message: MESSAGES.GENERIC.FETCHED, data: items, meta });
+});
+
+const exportWebPurchasesCsv = asyncHandler(async (req, res) => {
+  const csv = await webStoreService.adminExportCsv(req.query);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="digitag-purchases-${new Date().toISOString().slice(0, 10)}.csv"`);
+  res.send(csv);
+});
+
+// ─── System health ──────────────────────────────────────────────────────────
+
+// Shown as a warning banner across the admin panel when something the app
+// depends on is broken (today: the Instagram verification token).
+const getSystemHealth = asyncHandler(async (_req, res) => {
+  const instagram = await instagramToken.getStatus();
+  return success(res, { message: MESSAGES.GENERIC.FETCHED, data: { instagram } });
+});
+
+// "Check again" after replacing the token in .env and restarting.
+const checkInstagramToken = asyncHandler(async (_req, res) => {
+  await instagramToken.checkHealth();
+  const instagram = await instagramToken.getStatus();
+  return success(res, { message: MESSAGES.GENERIC.FETCHED, data: { instagram } });
+});
+
 module.exports = {
   login,
   verifyTwoFactorLogin,
@@ -346,4 +402,11 @@ module.exports = {
   getActivityLogs,
   getEventRegistrations,
   checkinEventRegistration,
+  getCreatorOnboardings,
+  getAdSurveyResponses,
+  exportAdSurveyCsv,
+  getWebPurchases,
+  exportWebPurchasesCsv,
+  getSystemHealth,
+  checkInstagramToken,
 };
