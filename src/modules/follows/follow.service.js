@@ -13,8 +13,9 @@ const userInclude = {
     id: true,
     role: true,
     isPremium: true,
-    creatorProfile: { select: { name: true, profilePicture: true, location: true, bio: true, categories: true, languages: true, instagramHandle: true, instagramFollowers: true, youtubeHandle: true, youtubeFollowers: true, twitterHandle: true, facebookHandle: true } },
-    freelancerProfile: { select: { name: true, profilePicture: true, location: true, bio: true, categories: true, languages: true, skills: true, instagramHandle: true, instagramFollowers: true, twitterHandle: true, facebookHandle: true } },
+    createdAt: true,
+    creatorProfile: { select: { name: true, profilePicture: true, location: true, bio: true, categories: true, languages: true, instagramHandle: true, instagramFollowers: true, youtubeHandle: true, youtubeFollowers: true, twitterHandle: true, facebookHandle: true, experienceLevel: true } },
+    freelancerProfile: { select: { name: true, profilePicture: true, location: true, bio: true, categories: true, languages: true, skills: true, instagramHandle: true, instagramFollowers: true, twitterHandle: true, facebookHandle: true, experienceLevel: true, hourlyRate: true, availability: true } },
   },
 };
 
@@ -43,6 +44,13 @@ function shapeUser(u, categoryMap) {
     instagramFollowers: profile?.instagramFollowers ?? null,
     youtubeFollowers: profile?.youtubeFollowers ?? null,
     languages: Array.isArray(profile?.languages) ? profile.languages : [],
+    // For the app's category list filters (Experience, Price, Availability) and "Newest" sort,
+    // which otherwise only had these for people who had made a post.
+    experienceLevel: profile?.experienceLevel ? String(profile.experienceLevel).toUpperCase() : null,
+    hourlyRate: profile?.hourlyRate != null ? Number(profile.hourlyRate) : null,
+    // Freelancers only (AVAILABLE / BUSY / NOT_AVAILABLE); Creators have no availability.
+    availability: u.freelancerProfile?.availability || null,
+    createdAt: u.createdAt || null,
   };
 }
 
