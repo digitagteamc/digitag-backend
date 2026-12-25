@@ -4,6 +4,16 @@ const { ApiError } = require('../../utils/apiResponse');
 const { ROLES, isCompanyRole } = require('../../constants/roles');
 const categoryService = require('../categories/category.service');
 
+// Public Instagram stats shown with each connected account (kept in step
+// with STATS_SELECT in instagram.service.js).
+const INSTAGRAM_STATS_SELECT = {
+  engagementRate: true,
+  avgReelViews: true,
+  postsAnalyzed: true,
+  reelsAnalyzed: true,
+  statsUpdatedAt: true,
+};
+
 async function getUserIdByTag(tagId) {
   const [creator, freelancer] = await Promise.all([
     prisma.creatorProfile.findFirst({ where: { tagId: { equals: tagId, mode: 'insensitive' } }, select: { userId: true } }),
@@ -70,7 +80,7 @@ async function getPublicProfileByTag(tagId) {
     }),
     prisma.instagramVerification.findMany({
       where: { userId: user.id, status: 'VERIFIED' },
-      select: { id: true, instagramUsername: true, followers: true, verifiedAt: true },
+      select: { id: true, instagramUsername: true, followers: true, verifiedAt: true, ...INSTAGRAM_STATS_SELECT },
       orderBy: { verifiedAt: 'asc' },
     }),
     // Media kit extras: finished work, portfolio photos, stars.
@@ -210,7 +220,7 @@ async function getUserById(id, viewerId) {
     }),
     prisma.instagramVerification.findMany({
       where: { userId: id, status: 'VERIFIED' },
-      select: { id: true, instagramUsername: true, followers: true, verifiedAt: true },
+      select: { id: true, instagramUsername: true, followers: true, verifiedAt: true, ...INSTAGRAM_STATS_SELECT },
       orderBy: { verifiedAt: 'asc' },
     }),
   ]);

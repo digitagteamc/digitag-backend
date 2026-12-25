@@ -4,6 +4,69 @@ const { prisma } = require('../../config/db');
 const { ApiError } = require('../../utils/apiResponse');
 const env = require('../../config/env');
 const instagramToken = require('../../services/instagram/instagramToken.service');
+const { fetchInstagramStats } = require('./instagramStats');
+
+// Public stats returned with each connected account (see instagramStats.js).
+const STATS_SELECT = {
+  engagementRate: true,
+  avgReelViews: true,
+  postsAnalyzed: true,
+  reelsAnalyzed: true,
+  statsUpdatedAt: true,
+};
+
+/** Fields to write on an InstagramVerification row from a stats result. */
+function statsData(stats, now = new Date()) {
+  return {
+    followers: stats.followers,
+    engagementRate: stats.engagementRate,
+    avgReelViews: stats.avgReelViews,
+    postsAnalyzed: stats.postsAnalyzed,
+    reelsAnalyzed: stats.reelsAnalyzed,
+    statsUpdatedAt: now,
+  };
+}
+
+async function setProfileInstagramFollowers(userId, role, followers) {
+  if (followers === null || followers === undefined) return;
+  if (role === 'CREATOR') {
+    await prisma.creatorProfile.updateMany({ where: { userId }, data: { instagramFollowers: followers } });
+  } else if (role === 'FREELANCER') {
+    await prisma.freelancerProfile.updateMany({ where: { userId }, data: { instagramFollowers: followers } });
+  }
+}
+
+/**
+ * Re-reads one verified account's public stats and saves them. Used by the
+ * weekly refresh job. Returns the fetch reason ('ok', 'rate_limited', ...).
+ * Every outcome except throttling stamps statsUpdatedAt, so a personal
+ * account or a broken handle is retried next week, not every hour.
+ */
+async function refreshAccountStats(record) {
+  const result = await fetchInstagramStats(record.instagramUsername);
+  if (!result.ok && (result.reason === 'rate_limited' || result.reason === 'not_configured')) {
+    return result.reason;
+  }
+  const now = new Date();
+  if (!result.ok) {
+    await prisma.instagramVerification.update({ where: { id: record.id }, data: { statsUpdatedAt: now } });
+    return result.reason;
+  }
+  await prisma.instagramVerification.update({ where: { id: record.id }, data: statsData(result.stats, now) });
+
+  // The profile's single follower number follows the person's first
+  // (permanent) verified account.
+  const primary = await prisma.instagramVerification.findFirst({
+    where: { userId: record.userId, status: 'VERIFIED' },
+    orderBy: { verifiedAt: 'asc' },
+    select: { id: true, user: { select: { role: true } } },
+  });
+  if (primary?.id === record.id) {
+    await setProfileInstagramFollowers(record.userId, primary.user.role, result.stats.followers);
+  }
+  return 'ok';
+}
+
 
 const EXPIRY_MINUTES = 10;
 
@@ -61,31 +124,6 @@ async function fetchSenderProfile(igScopedId) {
     }
     return data;
   } catch {
-    return null;
-  }
-}
-
-async function fetchFollowerCount(username) {
-  // Requires INSTAGRAM_PAGE_TOKEN (Facebook Page Access Token, EAA...) for Business Discovery API
-  const pageToken = env.INSTAGRAM_PAGE_TOKEN;
-  const igAccountId = env.INSTAGRAM_BUSINESS_ACCOUNT_ID;
-  if (!pageToken || !igAccountId) return null;
-  try {
-    // Business Discovery takes the handle inside the field expansion:
-    // fields=business_discovery.username(<handle>){followers_count,username}
-    const handle = String(username).replace(/^@/, '').trim();
-    if (!/^[A-Za-z0-9._]{1,30}$/.test(handle)) return null;
-    const fields = `business_discovery.username(${handle}){followers_count,username}`;
-    const url = `https://graph.facebook.com/v25.0/${igAccountId}?fields=${encodeURIComponent(fields)}&access_token=${encodeURIComponent(pageToken)}`;
-    const res = await fetch(url);
-    const data = await res.json();
-    if (data.error) console.warn(`[Instagram] Business discovery for @${handle} failed:`, data.error.message);
-    if (typeof data.business_discovery?.followers_count === 'number') {
-      return data.business_discovery.followers_count;
-    }
-    return null;
-  } catch (err) {
-    console.error('[Instagram] Follower count fetch error:', err.message);
     return null;
   }
 }
@@ -197,6 +235,11 @@ async function reuseVerifiedAccount(userId, instagramUsername) {
       status: 'VERIFIED',
       verifiedAt: new Date(),
       followers: source.followers,
+      engagementRate: source.engagementRate,
+      avgReelViews: source.avgReelViews,
+      postsAnalyzed: source.postsAnalyzed,
+      reelsAnalyzed: source.reelsAnalyzed,
+      statsUpdatedAt: source.statsUpdatedAt,
       expiresAt: source.expiresAt,
     },
   });
@@ -215,7 +258,7 @@ async function reuseVerifiedAccount(userId, instagramUsername) {
 async function listAccounts(userId) {
   const accounts = await prisma.instagramVerification.findMany({
     where: { userId, status: 'VERIFIED' },
-    select: { id: true, instagramUsername: true, followers: true, verifiedAt: true },
+    select: { id: true, instagramUsername: true, followers: true, verifiedAt: true, ...STATS_SELECT },
     orderBy: { verifiedAt: 'asc' },
   });
   // The first-ever verified account is permanently connected and can't be
@@ -316,12 +359,20 @@ async function handleWebhookMessage(senderIgScopedId, messageText) {
 
   console.log(`[Instagram] Code matched for @${record.instagramUsername} — marking VERIFIED`);
 
-  // Fetch follower count via Business Discovery (needs INSTAGRAM_PAGE_TOKEN)
-  const followerCount = await fetchFollowerCount(record.instagramUsername);
+  // Followers + public stats via Business Discovery (needs INSTAGRAM_PAGE_TOKEN;
+  // only Business/Creator accounts return anything).
+  const statsResult = await fetchInstagramStats(record.instagramUsername);
+  const followerCount = statsResult.ok ? statsResult.stats.followers : null;
 
   await prisma.instagramVerification.update({
     where: { id: record.id },
-    data: { status: 'VERIFIED', verifiedAt: now, followers: followerCount },
+    data: {
+      status: 'VERIFIED',
+      verifiedAt: now,
+      ...(statsResult.ok
+        ? statsData(statsResult.stats, now)
+        : { followers: null, ...(statsResult.reason === 'not_business' ? { statsUpdatedAt: now } : {}) }),
+    },
   });
 
   const user = await prisma.user.findUnique({
@@ -348,5 +399,7 @@ module.exports = {
   handleWebhookMessage,
   verifyWebhookSignature,
   getReusableAccount,
+  refreshAccountStats,
+  STATS_SELECT,
   reuseVerifiedAccount,
 };

@@ -778,6 +778,13 @@ model InstagramVerification {
   verificationCode  String
   status            InstagramVerificationStatus @default(PENDING)
   followers         Int?
+  // Public stats from Instagram Business Discovery (Business/Creator accounts
+  // only), computed from recent posts and refreshed weekly. Null = unknown.
+  engagementRate    Float?
+  avgReelViews      Int?
+  postsAnalyzed     Int?
+  reelsAnalyzed     Int?
+  statsUpdatedAt    DateTime?
   expiresAt         DateTime
   verifiedAt        DateTime?
   createdAt         DateTime                    @default(now())
@@ -788,6 +795,7 @@ model InstagramVerification {
   @@index([userId])
   @@index([verificationCode])
   @@index([status, expiresAt])
+  @@index([status, statsUpdatedAt])
 }
 
 model SocialVerification {
