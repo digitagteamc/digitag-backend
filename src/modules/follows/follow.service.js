@@ -8,8 +8,31 @@ const { parsePagination, buildPaginationMeta } = require('../../utils/pagination
 const { withRatings } = require('../reviews/review.service');
 const { RELATED_CATEGORY_SLUGS } = require('../../constants/categoryAliases');
 
+// The person's biggest verified Instagram account, with its public stats.
+const igVerifiedSelect = {
+  instagramVerifications: {
+    where: { status: 'VERIFIED' },
+    select: { instagramUsername: true, followers: true, engagementRate: true, avgReelViews: true },
+    orderBy: [{ followers: { sort: 'desc', nulls: 'last' } }],
+    take: 1,
+  },
+};
+const isIgVerified = (u) => Boolean(u.instagramVerifications?.length);
+/** Public Instagram numbers for a card, or null when Instagram gave us none. */
+function instagramCardStats(u) {
+  const a = u.instagramVerifications?.[0];
+  if (!a || (a.followers == null && a.engagementRate == null && a.avgReelViews == null)) return null;
+  return {
+    username: a.instagramUsername,
+    followers: a.followers,
+    engagementRate: a.engagementRate,
+    avgReelViews: a.avgReelViews,
+  };
+}
+
 const userInclude = {
   select: {
+    ...igVerifiedSelect,
     id: true,
     role: true,
     isPremium: true,
@@ -51,6 +74,9 @@ function shapeUser(u, categoryMap) {
     // Freelancers only (AVAILABLE / BUSY / NOT_AVAILABLE); Creators have no availability.
     availability: u.freelancerProfile?.availability || null,
     createdAt: u.createdAt || null,
+    // Followers / engagement rate / average reel views from their biggest
+    // verified Instagram account (null when Instagram gave us nothing).
+    instagram: instagramCardStats(u),
   };
 }
 
@@ -279,28 +305,6 @@ function listableWhere(role, viewer) {
 // "Verified" on people lists = finished Instagram DM verification (User.isVerified only
 // means the phone number passed OTP, which is true for nearly everyone).
 const IG_VERIFIED = { instagramVerifications: { some: { status: 'VERIFIED' } } };
-// The person's biggest verified Instagram account, with its public stats.
-const igVerifiedSelect = {
-  instagramVerifications: {
-    where: { status: 'VERIFIED' },
-    select: { instagramUsername: true, followers: true, engagementRate: true, avgReelViews: true },
-    orderBy: [{ followers: { sort: 'desc', nulls: 'last' } }],
-    take: 1,
-  },
-};
-const isIgVerified = (u) => Boolean(u.instagramVerifications?.length);
-/** Public Instagram numbers for a card, or null when Instagram gave us none. */
-function instagramCardStats(u) {
-  const a = u.instagramVerifications?.[0];
-  if (!a || (a.followers == null && a.engagementRate == null && a.avgReelViews == null)) return null;
-  return {
-    username: a.instagramUsername,
-    followers: a.followers,
-    engagementRate: a.engagementRate,
-    avgReelViews: a.avgReelViews,
-  };
-}
-
 /** Ids of users (matching `where`) with the most verified Instagram followers. */
 async function idsByInstagramFollowers(where, take) {
   const rows = await prisma.instagramVerification.findMany({
