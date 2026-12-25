@@ -279,15 +279,50 @@ function listableWhere(role, viewer) {
 // "Verified" on people lists = finished Instagram DM verification (User.isVerified only
 // means the phone number passed OTP, which is true for nearly everyone).
 const IG_VERIFIED = { instagramVerifications: { some: { status: 'VERIFIED' } } };
-const igVerifiedSelect = { instagramVerifications: { where: { status: 'VERIFIED' }, select: { id: true }, take: 1 } };
+// The person's biggest verified Instagram account, with its public stats.
+const igVerifiedSelect = {
+  instagramVerifications: {
+    where: { status: 'VERIFIED' },
+    select: { instagramUsername: true, followers: true, engagementRate: true, avgReelViews: true },
+    orderBy: [{ followers: { sort: 'desc', nulls: 'last' } }],
+    take: 1,
+  },
+};
 const isIgVerified = (u) => Boolean(u.instagramVerifications?.length);
+/** Public Instagram numbers for a card, or null when Instagram gave us none. */
+function instagramCardStats(u) {
+  const a = u.instagramVerifications?.[0];
+  if (!a || (a.followers == null && a.engagementRate == null && a.avgReelViews == null)) return null;
+  return {
+    username: a.instagramUsername,
+    followers: a.followers,
+    engagementRate: a.engagementRate,
+    avgReelViews: a.avgReelViews,
+  };
+}
+
+/** Ids of users (matching `where`) with the most verified Instagram followers. */
+async function idsByInstagramFollowers(where, take) {
+  const rows = await prisma.instagramVerification.findMany({
+    where: { status: 'VERIFIED', followers: { not: null }, user: where },
+    orderBy: [{ followers: 'desc' }, { verifiedAt: 'asc' }],
+    // A person can have several accounts: over-fetch, keep each person once.
+    take: take * 3,
+    select: { userId: true },
+  });
+  return [...new Set(rows.map((r) => r.userId))].slice(0, take);
+}
 
 /**
  * Most-followed users of one role. `featured` puts Instagram-verified users first
  * (Star Creators) and still fills the list with the most-followed rest, so the
  * section is never empty just because few accounts are verified yet.
  */
-async function listTop(viewer, { role = ROLES.CREATOR, featured = false, limit = 12 } = {}) {
+/*
+ * `sort: 'instagram'` (Brand home Top Creators) ranks by verified Instagram
+ * followers instead, then tops up with the most-followed rest.
+ */
+async function listTop(viewer, { role = ROLES.CREATOR, featured = false, limit = 12, sort } = {}) {
   const targetRole = LISTABLE_ROLES.includes(role) ? role : ROLES.CREATOR;
   const take = Math.min(Math.max(Number(limit) || 12, 1), 100);
   const isFeatured = featured === true || featured === 'true';
@@ -298,9 +333,15 @@ async function listTop(viewer, { role = ROLES.CREATOR, featured = false, limit =
     ...igVerifiedSelect,
     _count: { select: { followers: true, posts: true } },
   };
-  const rows = isFeatured
-    ? await prisma.user.findMany({ where: { ...where, ...IG_VERIFIED }, orderBy, take, select })
-    : [];
+  let rows = [];
+  if (sort === 'instagram') {
+    const ids = await idsByInstagramFollowers(where, take);
+    const found = ids.length ? await prisma.user.findMany({ where: { AND: [where, { id: { in: ids } }] }, select }) : [];
+    const byId = new Map(found.map((u) => [u.id, u]));
+    rows = ids.map((id) => byId.get(id)).filter(Boolean);
+  } else if (isFeatured) {
+    rows = await prisma.user.findMany({ where: { ...where, ...IG_VERIFIED }, orderBy, take, select });
+  }
   if (rows.length < take) {
     const seen = rows.map((r) => r.id);
     const more = await prisma.user.findMany({
@@ -317,6 +358,7 @@ async function listTop(viewer, { role = ROLES.CREATOR, featured = false, limit =
   return withRatings(rows.map(({ instagramVerifications, ...u }) => ({
     ...shapeUser(u, categoryMap),
     isVerified: isIgVerified({ instagramVerifications }),
+    instagram: instagramCardStats({ instagramVerifications }),
     followerCount: u._count.followers,
     postCount: u._count.posts,
   })));
@@ -368,6 +410,7 @@ async function listSimilar(viewer, userId, { limit = 6 } = {}) {
   return withRatings(rows.map(({ instagramVerifications, ...u }) => ({
     ...shapeUser(u, categoryMap),
     isVerified: isIgVerified({ instagramVerifications }),
+    instagram: instagramCardStats({ instagramVerifications }),
     followerCount: u._count.followers,
     postCount: u._count.posts,
   })));

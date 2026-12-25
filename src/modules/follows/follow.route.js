@@ -31,6 +31,7 @@ router.get('/by-category', optionalAuth, validateRequest({ query: byCategoryQuer
 const topQuery = Joi.object({
   role: Joi.string().valid('CREATOR', 'FREELANCER').optional(),
   featured: Joi.boolean().optional(),
+  sort: Joi.string().valid('followers', 'instagram').optional(),
   limit: Joi.number().integer().min(1).max(100).optional(),
 }).unknown(true);
 const citiesQuery = Joi.object({
