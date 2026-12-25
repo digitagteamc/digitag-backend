@@ -22,8 +22,9 @@ async function runOnce(now = new Date()) {
       user: { status: 'ACTIVE' },
       OR: [{ statsUpdatedAt: null }, { statsUpdatedAt: { lt: new Date(now.getTime() - STALE_AFTER) } }],
     },
-    // Never-refreshed first (nulls first), then the stalest.
-    orderBy: [{ statsUpdatedAt: { sort: 'asc', nulls: 'first' } }],
+    // Never-refreshed first (nulls first), then the stalest; among equals the
+    // most-followed people first, since they're the ones the home lists show.
+    orderBy: [{ statsUpdatedAt: { sort: 'asc', nulls: 'first' } }, { user: { followers: { _count: 'desc' } } }],
     take: BATCH,
     select: { id: true, userId: true, instagramUsername: true },
   });
