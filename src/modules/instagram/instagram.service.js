@@ -71,10 +71,15 @@ async function fetchFollowerCount(username) {
   const igAccountId = env.INSTAGRAM_BUSINESS_ACCOUNT_ID;
   if (!pageToken || !igAccountId) return null;
   try {
-    const url = `https://graph.facebook.com/v21.0/${igAccountId}?fields=business_discovery.fields(followers_count,username)&username=${encodeURIComponent(username)}&access_token=${pageToken}`;
+    // Business Discovery takes the handle inside the field expansion:
+    // fields=business_discovery.username(<handle>){followers_count,username}
+    const handle = String(username).replace(/^@/, '').trim();
+    if (!/^[A-Za-z0-9._]{1,30}$/.test(handle)) return null;
+    const fields = `business_discovery.username(${handle}){followers_count,username}`;
+    const url = `https://graph.facebook.com/v25.0/${igAccountId}?fields=${encodeURIComponent(fields)}&access_token=${encodeURIComponent(pageToken)}`;
     const res = await fetch(url);
     const data = await res.json();
-    console.log(`[Instagram] Business discovery for @${username}:`, JSON.stringify(data));
+    if (data.error) console.warn(`[Instagram] Business discovery for @${handle} failed:`, data.error.message);
     if (typeof data.business_discovery?.followers_count === 'number') {
       return data.business_discovery.followers_count;
     }
