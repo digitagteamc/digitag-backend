@@ -5,8 +5,33 @@ const { assertNotBlocked, isBlockedBetween } = require('../blocks/block.service'
 const push = require('../../services/push/push.service');
 const categoryService = require('../categories/category.service');
 const { parsePagination, buildPaginationMeta } = require('../../utils/pagination');
-const { withRatings } = require('../reviews/review.service');
+const { withRatings: withRatingsOnly } = require('../reviews/review.service');
 const { RELATED_CATEGORY_SLUGS } = require('../../constants/categoryAliases');
+
+/** userId → number of collaborations they finished (COMPLETED), either side. */
+async function completedCollabCounts(ids) {
+  const unique = [...new Set(ids.filter(Boolean))];
+  const counts = new Map(unique.map((id) => [id, 0]));
+  if (!unique.length) return counts;
+  const where = { status: 'COMPLETED' };
+  const [asSender, asReceiver] = await Promise.all([
+    prisma.collaboration.groupBy({ by: ['senderId'], where: { ...where, senderId: { in: unique } }, _count: { _all: true } }),
+    prisma.collaboration.groupBy({ by: ['receiverId'], where: { ...where, receiverId: { in: unique } }, _count: { _all: true } }),
+  ]);
+  for (const r of asSender) counts.set(r.senderId, (counts.get(r.senderId) || 0) + r._count._all);
+  for (const r of asReceiver) counts.set(r.receiverId, (counts.get(r.receiverId) || 0) + r._count._all);
+  return counts;
+}
+
+/**
+ * People cards' work record: collab rating ({ average, count }) and
+ * completedCollabs. Freelancer cards lead with these; creators carry them too.
+ */
+async function withRatings(items, idOf = (it) => it?.id) {
+  if (!Array.isArray(items) || !items.length) return items;
+  const [rated, done] = await Promise.all([withRatingsOnly(items, idOf), completedCollabCounts(items.map(idOf))]);
+  return rated.map((it) => (it ? { ...it, completedCollabs: done.get(idOf(it)) ?? 0 } : it));
+}
 
 // The person's biggest verified Instagram account, with its public stats.
 const igVerifiedSelect = {
@@ -487,6 +512,8 @@ async function status(followerId, followingId) {
 module.exports = {
   userInclude,
   shapeUser,
+  withRatings,
+  completedCollabCounts,
   follow,
   unfollow,
   listFollowing,

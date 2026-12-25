@@ -3,7 +3,7 @@ const { prisma } = require('../../config/db');
 const { ApiError } = require('../../utils/apiResponse');
 const { ROLES, isCompanyRole } = require('../../constants/roles');
 const categoryService = require('../categories/category.service');
-const { userInclude, shapeUser } = require('../follows/follow.service');
+const { userInclude, shapeUser, withRatings } = require('../follows/follow.service');
 const { buildPaginationMeta } = require('../../utils/pagination');
 
 const TARGET_ROLES = [ROLES.CREATOR, ROLES.FREELANCER];
@@ -51,7 +51,6 @@ async function list(viewer, paging = null) {
       target: {
         select: {
           ...userInclude.select,
-          instagramVerifications: { where: { status: 'VERIFIED' }, select: { id: true }, take: 1 },
           _count: { select: { followers: true, posts: true } },
         },
       },
@@ -60,13 +59,13 @@ async function list(viewer, paging = null) {
   const categoryMap = await categoryService.resolveCategoryMap(
     rows.flatMap((r) => (r.target.creatorProfile || r.target.freelancerProfile)?.categories || []),
   );
-  const items = rows.map(({ createdAt, target: { instagramVerifications, _count, ...u } }) => ({
+  const items = await withRatings(rows.map(({ createdAt, target: { _count, ...u } }) => ({
     ...shapeUser(u, categoryMap),
-    isVerified: Boolean(instagramVerifications?.length),
+    isVerified: Boolean(u.instagramVerifications?.length),
     followerCount: _count.followers,
     postCount: _count.posts,
     shortlistedAt: createdAt,
-  }));
+  })));
   return paging ? { items, meta: buildPaginationMeta({ total, page: paging.page, limit: paging.limit }) } : items;
 }
 

@@ -289,16 +289,20 @@ async function getOnboardingStatus(userId) {
 }
 
 async function getUserStats(id) {
-  const [user, followerCount, followingCount, collabCount] = await Promise.all([
+  const [user, followerCount, followingCount, collabCount, completedCollabCount] = await Promise.all([
     prisma.user.findUnique({ where: { id }, select: { id: true } }),
     prisma.follow.count({ where: { followingId: id } }),
     prisma.follow.count({ where: { followerId: id } }),
     prisma.collaboration.count({
       where: { status: 'ACCEPTED', OR: [{ senderId: id }, { receiverId: id }] },
     }),
+    // Finished work (freelancer profile's "Projects done").
+    prisma.collaboration.count({
+      where: { status: 'COMPLETED', OR: [{ senderId: id }, { receiverId: id }] },
+    }),
   ]);
   if (!user) throw ApiError.notFound('User not found');
-  return { followerCount, followingCount, collabCount };
+  return { followerCount, followingCount, collabCount, completedCollabCount };
 }
 
 const PRIVACY_FIELDS = {
