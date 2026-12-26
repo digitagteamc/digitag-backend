@@ -84,7 +84,7 @@ async function runNewCreatorsAlert() {
     await runExclusive(JOB_LOCKS.NEW_CREATORS_ALERT, async () => {
       const res = await runOnce();
       if (res.sent) logger.info('[NewCreatorsAlert] sent', res);
-    });
+    }, { timeoutMs: 10 * 60 * 1000 });
   } catch (err) {
     logger.error('[NewCreatorsAlert] job failed', { err: err.message });
   }

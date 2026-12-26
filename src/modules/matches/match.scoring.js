@@ -6,7 +6,7 @@
 // Person for a person (no campaign): category, location, Instagram / track record.
 
 const DAY = 24 * 60 * 60 * 1000;
-const STOP = new Set(['and', 'the', 'for', 'with', 'content', 'creator', 'creators', 'media', 'pages']);
+const STOP = new Set(['and', 'the', 'for', 'with', 'content', 'creator', 'creators', 'media', 'pages', 'campaign', 'awareness', 'launch', 'brand', 'promotion', 'collab', 'new', 'our']);
 
 /** Lower-case words of 3+ letters, minus filler words ("Lifestyle & Living" → lifestyle, living). */
 function words(s) {
@@ -71,10 +71,13 @@ function scorePersonForCampaign(person, campaign, now = new Date()) {
   let score = 0;
 
   // Category / skills (35)
+  // Many campaigns leave category empty and name it in the title instead.
   const topics = [...(person.categoryNames || []), ...(person.role === 'FREELANCER' ? person.skills || [] : [])];
-  if (campaign.category && topics.some((t) => topicMatch(t, campaign.category))) {
+  const campaignTopic = campaign.category || campaign.title || '';
+  const hit = campaignTopic && topics.find((t) => topicMatch(t, campaignTopic));
+  if (hit) {
     score += 35;
-    reasons.push(campaign.category);
+    reasons.push(campaign.category || hit);
   }
 
   // Budget vs price (20)

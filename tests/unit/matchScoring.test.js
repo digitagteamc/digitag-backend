@@ -54,3 +54,23 @@ test('tie-break is stable within a day and changes across days', () => {
   assert.strictEqual(dailyTiebreak('u', 't', NOW), dailyTiebreak('u', 't', new Date('2026-12-26T20:00:00Z')));
   assert.notStrictEqual(dailyTiebreak('u', 't', NOW), dailyTiebreak('u', 't', daysAgo(1)));
 });
+
+test('campaign with no category matches on its title', () => {
+  const s = scorePersonForCampaign({ ...creator, categoryNames: ['Fashion & Lifestyle'] }, { category: null, title: 'Awareness campaign · Fashion & Lifestyle', budgetMax: 100000, createdAt: daysAgo(30) }, NOW);
+  assert.strictEqual(s.reasons[0], 'Fashion & Lifestyle');
+  const miss = scorePersonForCampaign(creator, { category: null, title: 'Awareness campaign', budgetMax: 100000, createdAt: daysAgo(30) }, NOW);
+  assert.ok(!miss.reasons.includes('Food'));
+});
+
+const { alertText, startOfIstDay } = require('../../src/jobs/smartMatchAlert');
+
+test('daily match push text and IST day start', () => {
+  const t = alertText([
+    { kind: 'CAMPAIGN', reasons: ['Food', '₹10K budget fits', 'Hyderabad'], campaign: { title: 'Diwali menu launch', owner: { name: 'Glow Co' } } },
+    { kind: 'PERSON', reasons: [], person: { name: 'Ravi' } },
+  ]);
+  assert.deepStrictEqual(t, { title: '2 new matches for you', body: '"Diwali menu launch" by Glow Co fits you: Food · ₹10K budget fits.' });
+  const b = alertText([{ kind: 'PERSON', reasons: ['9.6% engagement'], person: { name: 'Ramya' }, forCampaign: { title: 'Awareness' } }]);
+  assert.strictEqual(b.body, 'Ramya fits "Awareness": 9.6% engagement.');
+  assert.strictEqual(startOfIstDay(new Date('2026-12-26T20:00:00Z')).toISOString(), '2026-12-26T18:30:00.000Z');
+});

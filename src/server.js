@@ -15,6 +15,7 @@ const { scheduleInstagramTokenKeeper } = require('./jobs/instagramTokenKeeper');
 const { scheduleInstagramStatsRefresh } = require('./jobs/instagramStatsRefresh');
 const { scheduleCollabTrackerReminders } = require('./jobs/collabTrackerReminders');
 const { scheduleNewCreatorsAlert } = require('./jobs/newCreatorsAlert');
+const { scheduleSmartMatchAlert } = require('./jobs/smartMatchAlert');
 
 async function bootstrap() {
   for (const warning of env.configWarnings) logger.warn(`[config] ${warning}`);
@@ -28,6 +29,7 @@ async function bootstrap() {
   scheduleInstagramStatsRefresh();
   scheduleCollabTrackerReminders();
   scheduleNewCreatorsAlert();
+  scheduleSmartMatchAlert();
 
   const server = app.listen(env.PORT, () => {
     logger.info(`DigiTag API running on port ${env.PORT} [${env.NODE_ENV}]`);

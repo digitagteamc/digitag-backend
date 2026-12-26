@@ -100,7 +100,7 @@ async function runCollabTrackerReminders() {
     await runExclusive(JOB_LOCKS.COLLAB_TRACKER_REMINDERS, async () => {
       const res = await runOnce();
       if (res.sent) logger.info('[CollabTracker] reminders sent', res);
-    });
+    }, { timeoutMs: 10 * 60 * 1000 });
   } catch (err) {
     logger.error('[CollabTracker] reminder job failed', { err: err.message });
   }
