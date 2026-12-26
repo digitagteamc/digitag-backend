@@ -214,6 +214,8 @@ model User {
   // createPost). Separate from pushNotificationsEnabled since this is much
   // higher-volume than collab-based notifications and needs its own off switch.
   notifyCategoryPosts         Boolean    @default(true)
+  // Brands / Agencies: when the weekly "new verified creators" alert last went out.
+  newCreatorsAlertAt          DateTime?
   // Public media-kit page (thedigitag.ai/u/<tagId>). Creators / Freelancers can turn it off.
   mediaKitPublic              Boolean    @default(true)
   preferredLanguage           String     @default("English") // stored preference; UI copy itself is English-only today

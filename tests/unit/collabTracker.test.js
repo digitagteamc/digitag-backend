@@ -35,3 +35,16 @@ test('content sent 3 days ago, not complete → remind the hiring side once', ()
 test('collabs older than 60 days are left alone', () => {
   assert.strictEqual(pickReminder({ ...base, respondedAt: daysAgo(61) }, NOW), null);
 });
+
+const { alertText, inSendWindow } = require('../../src/jobs/newCreatorsAlert');
+
+test('new creators alert text and Monday IST window', () => {
+  assert.deepStrictEqual(alertText({ total: 12, topCategory: { name: 'Food', count: 4 } }), {
+    title: '12 new verified creators this week',
+    body: "12 Instagram-verified creators have joined Digitag, 4 in Food. See who's new.",
+  });
+  assert.strictEqual(alertText({ total: 1, topCategory: { name: 'Food', count: 1 } }).body, "1 Instagram-verified creator has joined Digitag. See who's new.");
+  assert.strictEqual(inSendWindow(new Date('2026-12-28T06:00:00Z')), true); // Mon 11:30 IST
+  assert.strictEqual(inSendWindow(new Date('2026-12-28T04:00:00Z')), false); // Mon 9:30 IST
+  assert.strictEqual(inSendWindow(new Date('2026-12-29T06:00:00Z')), false); // Tue
+});
