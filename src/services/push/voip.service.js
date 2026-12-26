@@ -77,6 +77,14 @@ async function registerVoipToken(userId, voipToken, _deviceFcmToken) {
     where: { userId },
     orderBy: { updatedAt: 'desc' },
   });
+  // A VoIP token identifies one phone. If another row still holds it (a
+  // previous account on this phone, or an older install row), release it
+  // first: otherwise the unique constraint rejects the write and that old
+  // account's calls keep ringing on this phone.
+  await prisma.fcmDevice.updateMany({
+    where: { voipToken, ...(existing ? { id: { not: existing.id } } : {}) },
+    data: { voipToken: null },
+  });
   if (existing) {
     await prisma.fcmDevice.update({ where: { id: existing.id }, data: { voipToken } });
   } else {
