@@ -97,6 +97,8 @@ async function getFeed(user, query = {}) {
     : user ? (OPPOSITE_FEED_ROLE[user.role] || []) : OPPOSITE_FEED_ROLE[ROLES.CREATOR];
 
   const where = {
+    // Gigs have their own screen; the feed shows posts and campaigns only.
+    kind: 'POST',
     isActive: true,
     status: { not: 'CLOSED' },
     role: { in: targetRoles },

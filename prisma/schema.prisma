@@ -487,6 +487,13 @@ model Post {
   deliverables      String?
   visibility        String?
   viewCount         Int               @default(0)
+  // POST (feed post / brand campaign) or GIG: a creator hiring a freelancer
+  // for one task (gigSkill, budgetMin = fixed pay, deadline). Gigs live on
+  // the Gigs screen only, never in the Home feed.
+  kind              String            @default("POST")
+  gigSkill          String?
+  deadline          DateTime?
+  remoteOk          Boolean           @default(true)
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
 
@@ -507,6 +514,7 @@ model Post {
   @@index([targetRoles], type: Gin)
   @@index([expiresAt])
   @@index([boostedUntil])
+  @@index([kind, status, isActive, createdAt])
 }
 
 // -------------------------
@@ -617,6 +625,18 @@ model Collaboration {
   contentLink        String?
   contentRemindedAt  DateTime?
   completeRemindedAt DateTime?
+  // Campaign results: when contentLink is an Instagram post/reel on the doer's
+  // verified account, jobs/collabResults.js reads its public numbers on day
+  // 0, 1, 3 and 7. resultStatus: TRACKING | DONE | NOT_FOUND.
+  // resultHistory: [{ day, at, views, likes, comments }]
+  contentMediaId     String?
+  resultStatus       String?
+  resultViews        Int?
+  resultLikes        Int?
+  resultComments     Int?
+  resultHistory      Json?
+  resultCheckedAt    DateTime?
+  resultNotifiedAt   DateTime?
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
 
@@ -633,6 +653,7 @@ model Collaboration {
   @@index([receiverId, status])
   @@index([senderId, status])
   @@index([createdAt])
+  @@index([resultStatus, resultCheckedAt])
 }
 
 // -------------------------
@@ -802,6 +823,11 @@ model InstagramVerification {
   postsAnalyzed     Int?
   reelsAnalyzed     Int?
   statsUpdatedAt    DateTime?
+  // Portfolio: the account's best recent reels/posts (up to 6), thumbnails
+  // copied to S3 because Instagram's CDN links expire. Refreshed with the stats.
+  // [{ id, permalink, thumbUrl, thumbKey, type, views, likes, comments, postedAt }]
+  topMedia          Json?
+  mediaUpdatedAt    DateTime?
   expiresAt         DateTime
   verifiedAt        DateTime?
   createdAt         DateTime                    @default(now())

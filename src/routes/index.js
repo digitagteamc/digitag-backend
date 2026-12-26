@@ -13,6 +13,7 @@ const collaborationRoutes = require('../modules/collaborations/collaboration.rou
 const conversationRoutes = require('../modules/conversations/conversation.route');
 const followRoutes = require('../modules/follows/follow.route');
 const matchRoutes = require('../modules/matches/match.route');
+const gigRoutes = require('../modules/gigs/gig.route');
 const shortlistRoutes = require('../modules/shortlist/shortlist.route');
 const blockRoutes = require('../modules/blocks/block.route');
 const reportRoutes = require('../modules/reports/report.route');
@@ -107,6 +108,7 @@ router.use('/reviews', reviewRoutes);
 router.use('/conversations', conversationRoutes);
 router.use('/follows', followRoutes);
 router.use('/matches', matchRoutes);
+router.use('/gigs', gigRoutes);
 router.use('/shortlist', shortlistRoutes);
 router.use('/blocks', blockRoutes);
 router.use('/reports', reportRoutes);

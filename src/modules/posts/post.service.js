@@ -614,7 +614,8 @@ async function listMyPosts(user, query = {}) {
 async function listUserPosts(userId, query = {}, viewerId) {
   const { skip, take, page, limit } = parsePagination(query);
 
-  const where = { userId, isActive: true };
+  // Gigs are listed on the Gigs screen (My gigs), not with someone's posts.
+  const where = { userId, isActive: true, kind: 'POST' };
   if (query.collaborationType) where.collaborationType = query.collaborationType;
   // Owners see all of their own posts (including expired boosts and closed
   // ones); anyone else browsing someone's posts only sees the ones still

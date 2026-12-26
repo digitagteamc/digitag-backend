@@ -4,6 +4,9 @@ const { ApiError } = require('../../utils/apiResponse');
 const { ROLES, isCompanyRole } = require('../../constants/roles');
 const categoryService = require('../categories/category.service');
 
+// Lazy: collaboration.service pulls in much of the app; load it on first use.
+const collabResultsFor = (userId) => require('../collaborations/collaboration.service').resultsSummaryFor(userId);
+
 // Public Instagram stats shown with each connected account (kept in step
 // with STATS_SELECT in instagram.service.js).
 const INSTAGRAM_STATS_SELECT = {
@@ -12,6 +15,7 @@ const INSTAGRAM_STATS_SELECT = {
   postsAnalyzed: true,
   reelsAnalyzed: true,
   statsUpdatedAt: true,
+  topMedia: true,
 };
 
 async function getUserIdByTag(tagId) {
@@ -185,7 +189,7 @@ async function getProfileViewers(userId) {
 
 async function getUserById(id, viewerId) {
   logProfileView(viewerId, id);
-  const [user, followerCount, followingCount, collabCount, instagramAccounts] = await Promise.all([
+  const [user, followerCount, followingCount, collabCount, instagramAccounts, collabResults] = await Promise.all([
     // This endpoint is publicly browsable (no auth required) — select only
     // profile-facing fields, never mobileNumber/fcmToken/status/etc.
     prisma.user.findUnique({
@@ -223,6 +227,7 @@ async function getUserById(id, viewerId) {
       select: { id: true, instagramUsername: true, followers: true, verifiedAt: true, ...INSTAGRAM_STATS_SELECT },
       orderBy: { verifiedAt: 'asc' },
     }),
+    collabResultsFor(id),
   ]);
   if (!user) throw ApiError.notFound('User not found');
 
@@ -247,6 +252,7 @@ async function getUserById(id, viewerId) {
     followingCount,
     collabCount,
     instagramAccounts,
+    collabResults,
   };
 }
 

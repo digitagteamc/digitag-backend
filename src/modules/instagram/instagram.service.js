@@ -5,6 +5,8 @@ const { ApiError } = require('../../utils/apiResponse');
 const env = require('../../config/env');
 const instagramToken = require('../../services/instagram/instagramToken.service');
 const { fetchInstagramStats } = require('./instagramStats');
+const s3Upload = require('../../services/s3/s3Upload.service');
+const logger = require('../../utils/logger');
 
 // Public stats returned with each connected account (see instagramStats.js).
 const STATS_SELECT = {
@@ -13,7 +15,54 @@ const STATS_SELECT = {
   postsAnalyzed: true,
   reelsAnalyzed: true,
   statsUpdatedAt: true,
+  topMedia: true,
 };
+
+const MAX_THUMB_BYTES = 5 * 1024 * 1024;
+
+/** Downloads an Instagram picture and stores it in S3 (Instagram's CDN links expire). Null on failure. */
+async function copyPictureToS3(url, fetchImpl = fetch) {
+  try {
+    const res = await fetchImpl(url, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    const type = res.headers.get('content-type') || 'image/jpeg';
+    if (!type.startsWith('image/')) return null;
+    const buffer = Buffer.from(await res.arrayBuffer());
+    if (!buffer.length || buffer.length > MAX_THUMB_BYTES) return null;
+    return await s3Upload.uploadBuffer({ buffer, mimeType: type, prefix: 'instagram-media', originalName: 'thumb.jpg' });
+  } catch (err) {
+    logger.warn('[Instagram] picture copy failed', { err: err.message });
+    return null;
+  }
+}
+
+/**
+ * Turns picked top media into what we store: a picture already in S3 for the
+ * same post is kept, new ones are copied, pictures no longer used are deleted.
+ * `copy` is injectable for tests.
+ */
+async function buildTopMedia(previous, picked, copy = copyPictureToS3) {
+  const before = new Map((Array.isArray(previous) ? previous : []).map((m) => [m.id, m]));
+  const out = [];
+  for (const m of picked) {
+    const old = before.get(m.id);
+    let thumbUrl = old?.thumbUrl || null;
+    let thumbKey = old?.thumbKey || null;
+    if (!thumbUrl) {
+      const saved = await copy(m.pictureUrl);
+      if (!saved) continue;
+      thumbUrl = saved.url;
+      thumbKey = saved.key;
+    }
+    out.push({
+      id: m.id, permalink: m.permalink, thumbUrl, thumbKey, type: m.type,
+      views: m.views, likes: m.likes, comments: m.comments, postedAt: m.postedAt,
+    });
+  }
+  const kept = new Set(out.map((m) => m.thumbKey));
+  const unused = [...before.values()].map((m) => m.thumbKey).filter((k) => k && !kept.has(k));
+  return { topMedia: out, unusedKeys: unused };
+}
 
 /** Fields to write on an InstagramVerification row from a stats result. */
 function statsData(stats, now = new Date()) {
@@ -49,10 +98,16 @@ async function refreshAccountStats(record) {
   }
   const now = new Date();
   if (!result.ok) {
-    await prisma.instagramVerification.update({ where: { id: record.id }, data: { statsUpdatedAt: now } });
+    await prisma.instagramVerification.update({ where: { id: record.id }, data: { statsUpdatedAt: now, mediaUpdatedAt: now } });
     return result.reason;
   }
-  await prisma.instagramVerification.update({ where: { id: record.id }, data: statsData(result.stats, now) });
+  const current = await prisma.instagramVerification.findUnique({ where: { id: record.id }, select: { topMedia: true } });
+  const { topMedia, unusedKeys } = await buildTopMedia(current?.topMedia, result.topMedia || []);
+  await prisma.instagramVerification.update({
+    where: { id: record.id },
+    data: { ...statsData(result.stats, now), topMedia, mediaUpdatedAt: now },
+  });
+  await Promise.all(unusedKeys.map((k) => s3Upload.deleteObject(k)));
 
   // The profile's single follower number follows the person's first
   // (permanent) verified account.
@@ -400,6 +455,7 @@ module.exports = {
   verifyWebhookSignature,
   getReusableAccount,
   refreshAccountStats,
+  buildTopMedia,
   STATS_SELECT,
   reuseVerifiedAccount,
 };

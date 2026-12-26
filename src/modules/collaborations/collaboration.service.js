@@ -9,6 +9,7 @@ const { myReviewsFor } = require('../reviews/review.service');
 const push = require('../../services/push/push.service');
 const { assertNotBlocked } = require('../blocks/block.service');
 const { buildPaginationMeta } = require('../../utils/pagination');
+const { instagramShortcode } = require('../instagram/instagramStats');
 
 const userInclude = {
   select: {
@@ -51,6 +52,19 @@ function startOfCurrentMonth() {
   return new Date(now.getFullYear(), now.getMonth(), 1);
 }
 
+/** The delivered Instagram post's public numbers (jobs/collabResults.js), or null when not tracked. */
+function shapeResults(collab) {
+  if (!collab.resultStatus) return null;
+  return {
+    status: collab.resultStatus,
+    views: collab.resultViews ?? null,
+    likes: collab.resultLikes ?? null,
+    comments: collab.resultComments ?? null,
+    history: Array.isArray(collab.resultHistory) ? collab.resultHistory : [],
+    checkedAt: collab.resultCheckedAt ?? null,
+  };
+}
+
 function shapeCollab(collab) {
   if (!collab) return collab;
   return {
@@ -65,6 +79,7 @@ function shapeCollab(collab) {
     responseNote: collab.responseNote ?? null,
     contentSubmittedAt: collab.contentSubmittedAt ?? null,
     contentLink: collab.contentLink ?? null,
+    results: shapeResults(collab),
     status: collab.status,
     respondedAt: collab.respondedAt,
     createdAt: collab.createdAt,
@@ -261,6 +276,19 @@ function trackerSides(parties) {
   return doer ? { completerId: completer.id, doerId: doer.id } : null;
 }
 
+function resultsReset(link) {
+  return {
+    resultStatus: instagramShortcode(link) ? 'TRACKING' : null,
+    contentMediaId: null,
+    resultViews: null,
+    resultLikes: null,
+    resultComments: null,
+    resultHistory: [],
+    resultCheckedAt: null,
+    resultNotifiedAt: null,
+  };
+}
+
 async function respondToCollaboration(userId, collabId, action, { note = null, contentLink = null } = {}) {
   const collab = await prisma.collaboration.findUnique({ where: { id: collabId } });
   if (!collab) throw ApiError.notFound('Collaboration request not found');
@@ -283,7 +311,13 @@ async function respondToCollaboration(userId, collabId, action, { note = null, c
     }
     const updated = await prisma.collaboration.update({
       where: { id: collabId },
-      data: { contentSubmittedAt: new Date(), contentLink: contentLink?.trim() || null, completeRemindedAt: null },
+      data: {
+        contentSubmittedAt: new Date(),
+        contentLink: contentLink?.trim() || null,
+        completeRemindedAt: null,
+        // An Instagram link starts results tracking; a new link starts it over.
+        ...resultsReset(contentLink),
+      },
       include: { sender: userInclude, receiver: userInclude, post: postInclude },
     });
     const iAmSender = updated.senderId === userId;
@@ -400,6 +434,10 @@ async function respondToCollaboration(userId, collabId, action, { note = null, c
 
   // Shortlist → TeamC's intro queue + alert (fire-and-forget; never fails the shortlist).
   if (nextStatus === 'ACCEPTED' && responderIsAgency) agencyIntros.recordShortlist(updated.id);
+  // A gig hires one freelancer: once someone is hired it stops taking applications.
+  if (nextStatus === 'ACCEPTED' && updated.postId) {
+    await prisma.post.updateMany({ where: { id: updated.postId, kind: 'GIG', status: 'OPEN' }, data: { status: 'COMPLETED' } });
+  }
 
   const responderName = displayName(updated.receiver);
   const notifBody = nextStatus === 'ACCEPTED'
@@ -483,8 +521,71 @@ async function getCollaborationsWithByPost(userId, otherUserId) {
   return byPost;
 }
 
+/**
+ * Campaign results for the post's owner: every collab on the post whose
+ * delivered Instagram post is (or was) tracked, best views first, plus totals.
+ */
+async function getPostResults(userId, postId) {
+  const post = await prisma.post.findUnique({ where: { id: postId }, select: { id: true, userId: true, title: true, description: true } });
+  if (!post || post.userId !== userId) throw ApiError.notFound('Campaign not found');
+  const collabs = await prisma.collaboration.findMany({
+    where: { postId, resultStatus: { not: null } },
+    include: { sender: userInclude, receiver: userInclude },
+  });
+  const items = collabs.map((c) => {
+    const other = c.senderId === userId ? c.receiver : c.sender;
+    const profile = other?.creatorProfile || other?.freelancerProfile || other?.brandProfile || {};
+    return {
+      collabId: c.id,
+      person: { id: other?.id, role: other?.role, name: profile.name || 'Creator', profilePicture: profile.profilePicture || null },
+      contentLink: c.contentLink,
+      ...shapeResults(c),
+    };
+  }).sort((a, b) => (b.views ?? -1) - (a.views ?? -1) || (b.likes ?? -1) - (a.likes ?? -1));
+  const sum = (k) => items.reduce((t, i) => t + (i[k] || 0), 0);
+  const measured = items.filter((i) => i.views != null || i.likes != null);
+  return {
+    post: { id: post.id, title: post.title || post.description?.slice(0, 80) || 'Campaign' },
+    totals: { tracked: items.length, measured: measured.length, views: sum('views'), likes: sum('likes'), comments: sum('comments') },
+    items,
+  };
+}
+
+/**
+ * Proven results on a profile: collabs where this person delivered an
+ * Instagram post that was measured. Totals only, no brand names.
+ */
+async function resultsSummaryFor(userId) {
+  const collabs = await prisma.collaboration.findMany({
+    where: {
+      OR: [{ senderId: userId }, { receiverId: userId }],
+      resultStatus: { in: ['TRACKING', 'DONE'] },
+    },
+    select: {
+      resultViews: true, resultLikes: true,
+      sender: { select: { id: true, role: true } }, receiver: { select: { id: true, role: true } },
+    },
+    take: 200,
+  });
+  const mine = collabs.filter((c) => {
+    const sides = trackerSides([c.sender, c.receiver]);
+    return sides?.doerId === userId && (c.resultViews != null || c.resultLikes != null);
+  });
+  if (!mine.length) return null;
+  const views = mine.map((c) => c.resultViews).filter((v) => v != null);
+  return {
+    collabs: mine.length,
+    totalViews: views.length ? views.reduce((a, b) => a + b, 0) : null,
+    bestViews: views.length ? Math.max(...views) : null,
+    totalLikes: mine.reduce((t, c) => t + (c.resultLikes || 0), 0),
+  };
+}
+
 module.exports = {
+  getPostResults,
+  resultsSummaryFor,
   trackerSides,
+  shapeResults,
   createCollaboration,
   listCollaborations,
   respondToCollaboration,

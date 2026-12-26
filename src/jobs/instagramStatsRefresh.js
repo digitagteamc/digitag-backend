@@ -20,7 +20,12 @@ async function runOnce(now = new Date()) {
     where: {
       status: 'VERIFIED',
       user: { status: 'ACTIVE' },
-      OR: [{ statsUpdatedAt: null }, { statsUpdatedAt: { lt: new Date(now.getTime() - STALE_AFTER) } }],
+      // mediaUpdatedAt null: verified before the portfolio existed — fill it in.
+      OR: [
+        { statsUpdatedAt: null },
+        { mediaUpdatedAt: null },
+        { statsUpdatedAt: { lt: new Date(now.getTime() - STALE_AFTER) } },
+      ],
     },
     // Never-refreshed first (nulls first), then the stalest; among equals the
     // most-followed people first, since they're the ones the home lists show.

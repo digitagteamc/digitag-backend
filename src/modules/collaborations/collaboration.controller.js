@@ -36,9 +36,15 @@ const withUserByPost = asyncHandler(async (req, res) => {
   return success(res, { message: 'Fetched successfully', data });
 });
 
+const postResults = asyncHandler(async (req, res) => {
+  const data = await service.getPostResults(req.user.id, req.params.id);
+  return success(res, { message: 'Fetched successfully', data });
+});
+
 const quota = asyncHandler(async (req, res) => {
   const data = await service.getCollabRequestQuota(req.user.id);
   return success(res, { message: 'Fetched successfully', data });
 });
 
-module.exports = { create, list, respond, cancel, withUser, withUserByPost, quota };
+module.exports = {
+  postResults, create, list, respond, cancel, withUser, withUserByPost, quota };
