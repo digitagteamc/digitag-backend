@@ -216,6 +216,8 @@ model User {
   notifyCategoryPosts         Boolean    @default(true)
   // Brands / Agencies: when the weekly "new verified creators" alert last went out.
   newCreatorsAlertAt          DateTime?
+  // Smart Match: when the daily "new matches" push last went out.
+  matchesNotifiedAt           DateTime?
   // Public media-kit page (thedigitag.ai/u/<tagId>). Creators / Freelancers can turn it off.
   mediaKitPublic              Boolean    @default(true)
   preferredLanguage           String     @default("English") // stored preference; UI copy itself is English-only today
@@ -1679,4 +1681,17 @@ model WebSignup {
   createdAt   DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// Smart Match: "Not interested" on a match, so it isn't shown again.
+model MatchDismissal {
+  id        String   @id @default(uuid())
+  userId    String
+  // CAMPAIGN or PERSON
+  kind      String
+  targetId  String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, kind, targetId])
+  @@index([userId])
 }
