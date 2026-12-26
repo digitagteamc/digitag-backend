@@ -17,7 +17,9 @@ const createSchema = Joi.object({
 });
 
 const respondSchema = Joi.object({
-  action: Joi.string().valid('ACCEPT', 'DECLINE', 'COMPLETE').required(),
+  action: Joi.string().valid('ACCEPT', 'DECLINE', 'COMPLETE', 'SUBMIT_CONTENT').required(),
+  // SUBMIT_CONTENT only: where the delivered work is (post/reel/drive link).
+  contentLink: Joi.string().trim().uri({ scheme: ['http', 'https'] }).max(500).allow('', null).optional(),
   // DECLINE only: a short note passed on to the applicant.
   note: Joi.string().trim().max(300).allow('', null).optional(),
 });

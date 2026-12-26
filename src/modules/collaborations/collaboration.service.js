@@ -63,6 +63,8 @@ function shapeCollab(collab) {
     quoteAmount: collab.quoteAmount ?? null,
     sampleLinks: collab.sampleLinks || [],
     responseNote: collab.responseNote ?? null,
+    contentSubmittedAt: collab.contentSubmittedAt ?? null,
+    contentLink: collab.contentLink ?? null,
     status: collab.status,
     respondedAt: collab.respondedAt,
     createdAt: collab.createdAt,
@@ -246,12 +248,57 @@ async function listCollaborations(userId, { direction = 'incoming', status, requ
   return { items: shaped, meta: buildPaginationMeta({ total, page: paging.page, limit: paging.limit }) };
 }
 
-async function respondToCollaboration(userId, collabId, action, { note = null } = {}) {
+/**
+ * Who does the work and who signs it off. In a Brand/Agency collab the company
+ * marks it complete; between a Creator and a Freelancer the Creator does. The
+ * other side is the one who delivers (marks content sent). Null if neither rule fits.
+ */
+function trackerSides(parties) {
+  const company = parties.find((p) => isCompanyRole(p.role));
+  const completer = company || parties.find((p) => p.role === ROLES.CREATOR);
+  if (!completer) return null;
+  const doer = parties.find((p) => p.id !== completer.id);
+  return doer ? { completerId: completer.id, doerId: doer.id } : null;
+}
+
+async function respondToCollaboration(userId, collabId, action, { note = null, contentLink = null } = {}) {
   const collab = await prisma.collaboration.findUnique({ where: { id: collabId } });
   if (!collab) throw ApiError.notFound('Collaboration request not found');
 
   // COMPLETE action: only the hiring party can mark work as done — the Brand
   // in a brand collaboration, otherwise the Creator.
+  // SUBMIT_CONTENT: the delivering side says the work is sent (optionally with
+  // a link); the other side is nudged to review and mark it complete.
+  if (action === 'SUBMIT_CONTENT') {
+    const isParty = collab.senderId === userId || collab.receiverId === userId;
+    if (!isParty) throw ApiError.forbidden('You are not part of this collaboration');
+    if (collab.status !== 'ACCEPTED') throw ApiError.badRequest('Only active collaborations can be updated');
+    const parties = await prisma.user.findMany({
+      where: { id: { in: [collab.senderId, collab.receiverId] } },
+      select: { id: true, role: true },
+    });
+    const sides = trackerSides(parties);
+    if (sides && sides.doerId !== userId) {
+      throw ApiError.forbidden('Only the person doing the work can mark content as sent');
+    }
+    const updated = await prisma.collaboration.update({
+      where: { id: collabId },
+      data: { contentSubmittedAt: new Date(), contentLink: contentLink?.trim() || null, completeRemindedAt: null },
+      include: { sender: userInclude, receiver: userInclude, post: postInclude },
+    });
+    const iAmSender = updated.senderId === userId;
+    const otherPartyId = iAmSender ? updated.receiverId : updated.senderId;
+    const senderName = displayName(iAmSender ? updated.sender : updated.receiver);
+    await push.sendToUser(otherPartyId, (t) =>
+      push.notificationMessage(
+        t,
+        { type: 'COLLAB_CONTENT_SENT', collabId: updated.id },
+        { title: 'Content sent', body: `${senderName} sent their work. Check it and mark the collab complete in My Collabs.` },
+      ),
+    );
+    return shapeCollab(updated);
+  }
+
   if (action === 'COMPLETE') {
     const isParty = collab.senderId === userId || collab.receiverId === userId;
     if (!isParty) throw ApiError.forbidden('You are not part of this collaboration');
@@ -437,6 +484,7 @@ async function getCollaborationsWithByPost(userId, otherUserId) {
 }
 
 module.exports = {
+  trackerSides,
   createCollaboration,
   listCollaborations,
   respondToCollaboration,

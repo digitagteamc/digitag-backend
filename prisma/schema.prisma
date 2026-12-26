@@ -606,6 +606,13 @@ model Collaboration {
   ownerDigestedAt DateTime?
   // Optional note the owner sent with a decline.
   responseNote    String?
+  // Collab tracker: the hired side marks the work delivered (optional link),
+  // then the hiring side marks it complete. Reminder stamps keep each nudge
+  // to one push (jobs/collabTrackerReminders.js).
+  contentSubmittedAt DateTime?
+  contentLink        String?
+  contentRemindedAt  DateTime?
+  completeRemindedAt DateTime?
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
 

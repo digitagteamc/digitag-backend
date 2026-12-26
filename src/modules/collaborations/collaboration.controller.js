@@ -17,8 +17,8 @@ const list = asyncHandler(async (req, res) => {
 });
 
 const respond = asyncHandler(async (req, res) => {
-  const data = await service.respondToCollaboration(req.user.id, req.params.id, req.body.action, { note: req.body.note });
-  return success(res, { message: `Request ${data.status.toLowerCase()}`, data });
+  const data = await service.respondToCollaboration(req.user.id, req.params.id, req.body.action, { note: req.body.note, contentLink: req.body.contentLink });
+  return success(res, { message: req.body.action === 'SUBMIT_CONTENT' ? 'Content marked as sent' : `Request ${data.status.toLowerCase()}`, data });
 });
 
 const cancel = asyncHandler(async (req, res) => {
