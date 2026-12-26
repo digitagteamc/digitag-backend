@@ -32,6 +32,7 @@ const postInclude = {
     imageUrl: true,
     location: true,
     role: true,
+    kind: true,
     createdAt: true,
   },
 };
@@ -219,6 +220,18 @@ async function createCollaboration(
     const earlier = await prisma.collaboration.count({ where: { postId: collab.postId, id: { not: collab.id } } });
     if (earlier > 0) return shapeCollab(collab);
     await prisma.collaboration.update({ where: { id: collab.id }, data: { ownerDigestedAt: new Date() } });
+  }
+  // A freelancer applying to a creator's gig: open the gig's applicants.
+  if (collab.post?.kind === 'GIG') {
+    const quote = collab.quoteAmount ? ` · quote ₹${collab.quoteAmount.toLocaleString('en-IN')}` : '';
+    await push.sendToUser(receiverId, (t) =>
+      push.notificationMessage(
+        t,
+        { type: 'GIG_APPLICATION', collabId: collab.id, postId: collab.postId },
+        { title: 'New gig application', body: `${senderName} applied to "${collab.post.title || 'your gig'}"${quote}` },
+      ),
+    );
+    return shapeCollab(collab);
   }
   await push.sendToUser(receiverId, (t) =>
     push.notificationMessage(

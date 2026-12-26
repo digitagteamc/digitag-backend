@@ -14,7 +14,7 @@ const { MAX_DAYS_AHEAD } = require('./gig.validation');
 // tracker. Hiring someone marks the gig filled (COMPLETED).
 
 const DAY = 24 * 60 * 60 * 1000;
-const ALERT_LIMIT = 200;
+const ALERT_LIMIT = 100;
 
 const personSelect = {
   id: true,
@@ -105,7 +105,7 @@ async function createGig(user, body) {
   return shapeGig(gig, { isMine: true });
 }
 
-/** Active freelancers who fit the gig, best first (skills match required unless in the same city). */
+/** Active freelancers whose skills fit the gig, best first (same city and pay break ties). */
 async function matchingFreelancers(gig, take = ALERT_LIMIT) {
   const [pool, allCats, blocks] = await Promise.all([
     prisma.user.findMany({
@@ -129,7 +129,7 @@ async function matchingFreelancers(gig, take = ALERT_LIMIT) {
       });
       return { id: u.id, ...fit };
     })
-    .filter((m) => m.reasons.includes('Matches your skills') || m.reasons.includes('In your city'))
+    .filter((m) => m.reasons.includes('Matches your skills'))
     .sort((a, b) => b.score - a.score)
     .slice(0, take);
 }
