@@ -301,6 +301,12 @@ model CreatorProfile {
   portfolioUrl         String?
   experienceLevel      String?
   tagId                String?           @unique
+  // Rate card (whole rupees, all optional): shown on the profile so brands
+  // see a starting price before they message.
+  rateReel             Int?
+  rateStory            Int?
+  ratePost             Int?
+  rateYoutubeVideo     Int?
   // Collaboration preferences
   preferredCollabType  CollaborationType @default(UNPAID)
   isAvailableForCollab Boolean           @default(true)

@@ -62,10 +62,16 @@ const userInclude = {
     role: true,
     isPremium: true,
     createdAt: true,
-    creatorProfile: { select: { name: true, profilePicture: true, location: true, bio: true, categories: true, languages: true, instagramHandle: true, instagramFollowers: true, youtubeHandle: true, youtubeFollowers: true, twitterHandle: true, facebookHandle: true, experienceLevel: true } },
+    creatorProfile: { select: { name: true, profilePicture: true, location: true, bio: true, categories: true, languages: true, instagramHandle: true, instagramFollowers: true, youtubeHandle: true, youtubeFollowers: true, twitterHandle: true, facebookHandle: true, experienceLevel: true, rateReel: true, rateStory: true, ratePost: true, rateYoutubeVideo: true } },
     freelancerProfile: { select: { name: true, profilePicture: true, location: true, bio: true, categories: true, languages: true, skills: true, instagramHandle: true, instagramFollowers: true, twitterHandle: true, facebookHandle: true, experienceLevel: true, hourlyRate: true, availability: true } },
   },
 };
+
+function creatorStartingRate(cp) {
+  if (!cp) return null;
+  const rates = [cp.rateReel, cp.rateStory, cp.ratePost, cp.rateYoutubeVideo].filter((r) => r != null && r > 0);
+  return rates.length ? Math.min(...rates) : null;
+}
 
 function shapeUser(u, categoryMap) {
   if (!u) return null;
@@ -96,6 +102,8 @@ function shapeUser(u, categoryMap) {
     // which otherwise only had these for people who had made a post.
     experienceLevel: profile?.experienceLevel ? String(profile.experienceLevel).toUpperCase() : null,
     hourlyRate: profile?.hourlyRate != null ? Number(profile.hourlyRate) : null,
+    // Creators only: their lowest rate-card price ("From ₹X" on cards).
+    startingRate: creatorStartingRate(u.creatorProfile),
     // Freelancers only (AVAILABLE / BUSY / NOT_AVAILABLE); Creators have no availability.
     availability: u.freelancerProfile?.availability || null,
     createdAt: u.createdAt || null,

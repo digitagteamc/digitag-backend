@@ -25,6 +25,11 @@ const baseCreatorFields = {
   facebookFollowers: Joi.number().integer().min(0).allow(null).optional(),
   portfolioUrl: Joi.string().trim().max(255).allow('', null).optional(),
   experienceLevel: Joi.string().trim().max(50).allow('', null).optional(),
+  // Rate card, whole rupees
+  rateReel: Joi.number().integer().min(0).max(100000000).allow(null).optional(),
+  rateStory: Joi.number().integer().min(0).max(100000000).allow(null).optional(),
+  ratePost: Joi.number().integer().min(0).max(100000000).allow(null).optional(),
+  rateYoutubeVideo: Joi.number().integer().min(0).max(100000000).allow(null).optional(),
   // Collab preferences
   preferredCollabType: Joi.string().valid('PAID', 'UNPAID').optional(),
   isAvailableForCollab: Joi.boolean().optional(),
