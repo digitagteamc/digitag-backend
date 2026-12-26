@@ -182,10 +182,16 @@ function personCard(p) {
   return card;
 }
 
-function rank(items, viewerId, now) {
-  return items
-    .filter((it) => it.score >= MIN_SCORE)
-    .sort((a, b) => b.score - a.score || dailyTiebreak(viewerId, a.id, now) - dailyTiebreak(viewerId, b.id, now));
+/**
+ * Best first. Strong matches (MIN_SCORE+) lead; when there are fewer than
+ * `limit` of them (thin profiles, few campaigns), the best of the rest fill
+ * in, so nobody sees an empty list while there is anything to show.
+ */
+function rank(items, viewerId, now, limit) {
+  const sorted = [...items].sort((a, b) => b.score - a.score || dailyTiebreak(viewerId, a.id, now) - dailyTiebreak(viewerId, b.id, now));
+  const strong = sorted.filter((it) => it.score >= MIN_SCORE);
+  if (strong.length >= limit) return strong.slice(0, limit);
+  return [...strong, ...sorted.filter((it) => it.score < MIN_SCORE && it.score > 0)].slice(0, limit);
 }
 
 /** Creator / Freelancer: campaigns that fit them, then people to work with. */
@@ -289,7 +295,7 @@ async function getMatches(userId, { limit = 5, ctx = createContext() } = {}) {
   const company = isCompanyRole(viewer.role);
   const res = company ? await companyMatches(viewer, ex, ctx) : { items: await talentMatches(viewer, ex, ctx), hasCampaigns: null };
   return {
-    items: rank(res.items, viewer.id, ctx.now).slice(0, limit),
+    items: rank(res.items, viewer.id, ctx.now, limit),
     // Brands / Agencies without a live campaign get a "post one for better matches" prompt.
     hasCampaigns: res.hasCampaigns,
   };
