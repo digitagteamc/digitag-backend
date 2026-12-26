@@ -21,6 +21,12 @@ function isConfigured() {
   return Boolean(env.INSTAGRAM_PAGE_TOKEN && env.INSTAGRAM_BUSINESS_ACCOUNT_ID);
 }
 
+function median(values) {
+  const v = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(v.length / 2);
+  return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+}
+
 function round(n, places) {
   const f = 10 ** places;
   return Math.round(n * f) / f;
@@ -28,9 +34,9 @@ function round(n, places) {
 
 /**
  * Turns a Business Discovery payload into our stats (pure, for tests).
- *  engagementRate: average (likes + comments) per post ÷ followers, in percent,
- *                  over the last 12 posts older than a day. Posts with hidden
- *                  like counts are skipped.
+ *  engagementRate: the MEDIAN post's (likes + comments) ÷ followers, in percent,
+ *                  over the last 12 posts older than a day (median, so one viral
+ *                  post doesn't inflate it). Posts with hidden like counts are skipped.
  *  avgReelViews:   average views over the last 12 reels older than a day.
  */
 function computeStats(bd, now = new Date()) {
@@ -47,8 +53,7 @@ function computeStats(bd, now = new Date()) {
     .slice(0, POSTS_FOR_ENGAGEMENT);
   let engagementRate = null;
   if (followers && engaged.length) {
-    const total = engaged.reduce((sum, m) => sum + m.like_count + (m.comments_count || 0), 0);
-    engagementRate = round((total / engaged.length / followers) * 100, 2);
+    engagementRate = round((median(engaged.map((m) => m.like_count + (m.comments_count || 0))) / followers) * 100, 2);
   }
 
   const reels = settled

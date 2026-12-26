@@ -9,7 +9,7 @@ const env = require('../../src/config/env');
 const NOW = new Date('2026-12-25T12:00:00Z');
 const daysAgo = (d) => new Date(NOW.getTime() - d * 86400000).toISOString();
 
-test('engagement rate averages likes+comments over settled posts, in percent', () => {
+test('engagement rate uses the median post over settled posts, in percent', () => {
   const s = computeStats({
     followers_count: 1000,
     media: { data: [
@@ -34,6 +34,11 @@ test('only the last 12 posts and 12 reels count', () => {
   const s = computeStats({ followers_count: 100, media: { data } }, NOW);
   assert.strictEqual(s.engagementRate, 10);
   assert.strictEqual(s.avgReelViews, 100);
+});
+
+test('one viral post does not inflate the engagement rate', () => {
+  const data = [10, 12, 8, 11, 900].map((likes, i) => ({ media_product_type: 'FEED', like_count: likes, comments_count: 0, timestamp: daysAgo(2 + i) }));
+  assert.strictEqual(computeStats({ followers_count: 100, media: { data } }, NOW).engagementRate, 11);
 });
 
 test('no posts, no reels or no followers give null, not zero', () => {
