@@ -14,6 +14,7 @@ const conversationRoutes = require('../modules/conversations/conversation.route'
 const followRoutes = require('../modules/follows/follow.route');
 const matchRoutes = require('../modules/matches/match.route');
 const gigRoutes = require('../modules/gigs/gig.route');
+const appIconRoutes = require('../modules/appIcons/appIcons.route');
 const shortlistRoutes = require('../modules/shortlist/shortlist.route');
 const blockRoutes = require('../modules/blocks/block.route');
 const reportRoutes = require('../modules/reports/report.route');
@@ -92,6 +93,7 @@ router.use('/auth', authRoutes);
 // Brand-side admin pages (brands approval, YouTube channels, ad types,
 // celebrities). Before /admin because the admin router authenticates every
 // request that reaches it; this one authenticates per route.
+router.use('/admin', appIconRoutes.adminRouter);
 router.use('/admin', brandAdminRoutes);
 router.use('/admin', celebrityApplicationRoutes.adminRouter);
 router.use('/admin', celebrityRoutes.adminRouter);
@@ -109,6 +111,7 @@ router.use('/conversations', conversationRoutes);
 router.use('/follows', followRoutes);
 router.use('/matches', matchRoutes);
 router.use('/gigs', gigRoutes);
+router.use('/app-icons', appIconRoutes.publicRouter);
 router.use('/shortlist', shortlistRoutes);
 router.use('/blocks', blockRoutes);
 router.use('/reports', reportRoutes);

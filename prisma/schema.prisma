@@ -1721,3 +1721,20 @@ model MatchDismissal {
   @@unique([userId, kind, targetId])
   @@index([userId])
 }
+
+// Festival app icons: the icons themselves ship inside the app (stores
+// require that), this table only says which one shows when. Edited from the
+// admin API, so dates change without an app release.
+model AppIconSchedule {
+  id        String   @id @default(uuid())
+  // One of the icon keys built into the app, e.g. diwali
+  iconKey   String
+  label     String
+  startsAt  DateTime
+  endsAt    DateTime
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, endsAt])
+}
