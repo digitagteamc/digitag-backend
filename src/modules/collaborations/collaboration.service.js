@@ -449,7 +449,9 @@ async function respondToCollaboration(userId, collabId, action, { note = null, c
   if (nextStatus === 'ACCEPTED' && responderIsAgency) agencyIntros.recordShortlist(updated.id);
   // A gig hires one freelancer: once someone is hired it stops taking applications.
   if (nextStatus === 'ACCEPTED' && updated.postId) {
-    await prisma.post.updateMany({ where: { id: updated.postId, kind: 'GIG', status: 'OPEN' }, data: { status: 'COMPLETED' } });
+    const filled = await prisma.post.updateMany({ where: { id: updated.postId, kind: 'GIG', status: 'OPEN' }, data: { status: 'COMPLETED' } });
+    // The gig leaves the feed: drop cached feeds.
+    if (filled.count) await require('../feeds/feed.service').invalidateAllFeeds().catch(() => {});
   }
 
   const responderName = displayName(updated.receiver);

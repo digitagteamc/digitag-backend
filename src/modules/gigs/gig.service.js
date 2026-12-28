@@ -6,6 +6,10 @@ const push = require('../../services/push/push.service');
 const { scoreGigForFreelancer } = require('./gig.scoring');
 const { MAX_DAYS_AHEAD } = require('./gig.validation');
 
+// Open gigs show in the feed, so any gig change drops the cached feeds (lazy:
+// feed.service pulls in post.service).
+const invalidateFeeds = () => require('../feeds/feed.service').invalidateAllFeeds().catch(() => {});
+
 // Gigs: a Creator hires a Freelancer for one task (edit a reel, design a
 // thumbnail...) at a fixed price and deadline. A gig is a Post with
 // kind = 'GIG'; freelancers apply with the regular collaboration request
@@ -100,6 +104,7 @@ async function createGig(user, body) {
     },
     include: gigInclude,
   });
+  await invalidateFeeds();
   // Tell matching freelancers, without making the creator wait.
   setImmediate(() => alertFreelancers(gig).catch((err) => logger.warn('[Gigs] alert failed', { err: err.message })));
   return shapeGig(gig, { isMine: true });
@@ -268,6 +273,7 @@ async function setGigStatus(user, id, status) {
   const g = await prisma.post.findUnique({ where: { id }, select: { id: true, userId: true, kind: true, isActive: true } });
   if (!g || g.kind !== 'GIG' || !g.isActive || g.userId !== user.id) throw ApiError.notFound('Gig not found');
   await prisma.post.update({ where: { id }, data: { status, closedAt: status === 'CLOSED' ? new Date() : null } });
+  await invalidateFeeds();
   return getGig(user, id);
 }
 
