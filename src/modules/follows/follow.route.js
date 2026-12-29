@@ -12,6 +12,8 @@ const userIdParam = Joi.object({ userId: uuid.required() });
 const limitQuery = Joi.object({
   limit: Joi.number().integer().min(1).max(50).optional(),
   page: Joi.number().integer().min(1).optional(),
+  locations: Joi.string().max(1000).optional(),
+  includeFollowed: Joi.boolean().optional(),
 }).unknown(true);
 const byCategoryQuery = Joi.object({
   categorySlug: Joi.string().required(),

@@ -195,7 +195,7 @@ async function listFollowers(userId, viewerId, paging = null) {
   return paging ? { items: users, meta: buildPaginationMeta({ total, page: paging.page, limit: paging.limit }) } : users;
 }
 
-async function listSuggestions(userId, { page, limit, role, location, categorySlug } = {}) {
+async function listSuggestions(userId, { page, limit, role, location, locations, categorySlug, includeFollowed } = {}) {
   // Was a flat take-only fetch with no page concept at all — every call
   // returned the exact same top-N recent signups, so a caller wanting more
   // had no way to actually get more, only a bigger single batch. Real
@@ -208,8 +208,11 @@ async function listSuggestions(userId, { page, limit, role, location, categorySl
 
   const targetRoles = OPPOSITE_FEED_ROLE[me.role] || [];
 
-  // Users I already follow — exclude from suggestions.
-  const following = await prisma.follow.findMany({
+  // Users I already follow — exclude from suggestions. Browsing a place
+  // (people-results) passes includeFollowed, so its list matches the place's
+  // creator count, which counts everyone.
+  const browseAll = includeFollowed === true || includeFollowed === 'true';
+  const following = browseAll ? [] : await prisma.follow.findMany({
     where: { followerId: userId },
     select: { followingId: true },
   });
@@ -226,6 +229,12 @@ async function listSuggestions(userId, { page, limit, role, location, categorySl
   const profileFilters = [];
   const city = typeof location === 'string' ? location.trim() : '';
   if (city) profileFilters.push({ location: { contains: city, mode: 'insensitive' } });
+  // `locations`: several place names separated by "|" (a state's name and its
+  // cities); a profile matching any one of them is included.
+  const places = typeof locations === 'string'
+    ? [...new Set(locations.split('|').map((x) => x.trim()).filter(Boolean))].slice(0, 40)
+    : [];
+  if (places.length) profileFilters.push({ OR: places.map((x) => ({ location: { contains: x, mode: 'insensitive' } })) });
   if (categorySlug) {
     const category = await categoryService.getCategoryBySlug(categorySlug);
     profileFilters.push({ OR: [{ categoryId: category.id }, { categories: { has: category.id } }] });
