@@ -248,7 +248,7 @@ async function listSuggestions(userId, { page, limit, role, location, locations,
   };
   const profileFilters = [];
   const city = typeof location === 'string' ? location.trim() : '';
-  if (city) profileFilters.push({ location: { contains: city, mode: 'insensitive' } });
+  if (city) profileFilters.push({ OR: citySpellings(city).map((x) => ({ location: { contains: x, mode: 'insensitive' } })) });
   // `locations`: several place names separated by "|" (a state's name and its
   // cities); a profile matching any one of them is included.
   const places = typeof locations === 'string'
@@ -424,6 +424,7 @@ async function listTop(viewer, { role = ROLES.CREATOR, featured = false, limit =
   return withRatings(rows.map(({ instagramVerifications, ...u }) => ({
     ...shapeUser(u, categoryMap),
     isVerified: isIgVerified({ instagramVerifications }),
+    instagramVerified: isIgVerified({ instagramVerifications }),
     instagram: instagramCardStats({ instagramVerifications }),
     followerCount: u._count.followers,
     postCount: u._count.posts,
@@ -476,6 +477,7 @@ async function listSimilar(viewer, userId, { limit = 6 } = {}) {
   return withRatings(rows.map(({ instagramVerifications, ...u }) => ({
     ...shapeUser(u, categoryMap),
     isVerified: isIgVerified({ instagramVerifications }),
+    instagramVerified: isIgVerified({ instagramVerifications }),
     instagram: instagramCardStats({ instagramVerifications }),
     followerCount: u._count.followers,
     postCount: u._count.posts,
@@ -492,6 +494,28 @@ const NOT_A_CITY = new Set([
 ]);
 // Cities re-counted per request (the most common first parts); the home shows at most 30.
 const CITY_CANDIDATES = 60;
+
+// Spellings of the same city; the first is the name shown on the card. Counting and the
+// city's people list both match any of them, so "Bangalore" and "Bengaluru" are one card.
+const CITY_ALIASES = [
+  ['Bengaluru', 'Bangalore'],
+  ['Visakhapatnam', 'Vizag', 'Vishakhapatnam', 'Visakapatnam', 'Vishakapatnam'],
+  ['Mumbai', 'Bombay'],
+  ['Gurugram', 'Gurgaon'],
+  ['Kolkata', 'Calcutta'],
+  ['Chennai', 'Madras'],
+  ['Puducherry', 'Pondicherry'],
+  ['Thiruvananthapuram', 'Trivandrum'],
+  ['Kochi', 'Cochin'],
+  ['Mysuru', 'Mysore'],
+  ['Vadodara', 'Baroda'],
+  ['Rajahmundry', 'Rajamahendravaram', 'Rajamundry'],
+  ['Tirupati', 'Tirupathi'],
+  ['Secunderabad', 'Secundrabad'],
+];
+const ALIAS_GROUP = new Map(CITY_ALIASES.flatMap((g) => g.map((n) => [n.toLowerCase(), g])));
+/** Every spelling to match for a city name (just the name itself when it has no aliases). */
+const citySpellings = (city) => ALIAS_GROUP.get(String(city).trim().toLowerCase()) || [String(city).trim()];
 
 /** "Hyderabad, Telangana" / " hyderabad " → "Hyderabad". */
 function cityOf(location) {
@@ -534,8 +558,10 @@ async function listCities(viewer, { role = ROLES.CREATOR, limit = 12 } = {}) {
   // → "Hyderabad"), skipping states / the country people sometimes type as their city.
   const firstParts = new Map();
   for (const p of profiles) {
-    const city = cityOf(p.location);
-    if (!city || NOT_A_CITY.has(city.toLowerCase())) continue;
+    const raw = cityOf(p.location);
+    // Skip states / the country, and junk with no real name in it ("#00").
+    if (!raw || NOT_A_CITY.has(raw.toLowerCase()) || !/[a-z]{3}/i.test(raw)) continue;
+    const city = ALIAS_GROUP.has(raw.trim().toLowerCase()) ? citySpellings(raw)[0] : raw;
     firstParts.set(city, (firstParts.get(city) || 0) + 1);
   }
   const candidates = [...firstParts.entries()].sort((a, b) => b[1] - a[1]).slice(0, CITY_CANDIDATES).map(([c]) => c);
@@ -544,23 +570,26 @@ async function listCities(viewer, { role = ROLES.CREATOR, limit = 12 } = {}) {
   // number on a card matches what opens: "Madhapur, Hyderabad" counts for Hyderabad too.
   const lowered = profiles.map((p) => ({ loc: String(p.location || '').toLowerCase(), p }));
   const statFor = (city) => {
-    const needle = city.toLowerCase();
+    const needles = citySpellings(city).map((x) => x.toLowerCase());
     let count = 0;
     const categories = new Set();
     for (const { loc, p } of lowered) {
-      if (!loc.includes(needle)) continue;
+      if (!needles.some((n) => loc.includes(n))) continue;
       count += 1;
       if (p.categoryId) categories.add(p.categoryId);
       for (const c of p.categories || []) categories.add(c);
     }
     return { city, count, categoryCount: categories.size };
   };
+  const seenCity = new Set();
   const all = candidates
+    .filter((c) => { const k = c.toLowerCase(); if (seenCity.has(k)) return false; seenCity.add(k); return true; })
     .map(statFor)
     .sort((a, b) => b.count - a.count || a.city.localeCompare(b.city));
 
   const mine = await viewerCity(viewer);
-  const near = mine ? (all.find((c) => c.city === mine) || statFor(mine)) : null;
+  const mineName = mine ? citySpellings(mine)[0] : null;
+  const near = mineName ? (all.find((c) => c.city.toLowerCase() === mineName.toLowerCase()) || statFor(mineName)) : null;
   const take = Math.min(Math.max(Number(limit) || 12, 1), 30);
   return { total, near, cities: all.filter((c) => c.city !== near?.city).slice(0, take) };
 }
