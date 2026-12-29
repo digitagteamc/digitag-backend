@@ -1733,6 +1733,9 @@ model AppIconSchedule {
   startsAt  DateTime
   endsAt    DateTime
   isActive  Boolean  @default(true)
+  // Optional Home-theme override (banner / decoration image URLs, copy, colours).
+  // Null = the design built into the app; only the fields set here replace it.
+  theme     Json?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
