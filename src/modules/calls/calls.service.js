@@ -148,9 +148,12 @@ async function endCall(callId, userId) {
   });
   if (!call) throw ApiError.notFound('Call not found');
 
+  // Hung up before anyone answered: the other side missed it ("No answer" /
+  // "Missed call" in the chat), it wasn't a call that happened.
+  const neverAnswered = call.status === 'RINGING' && !call.startedAt;
   await prisma.call.update({
     where: { id: callId },
-    data: { status: 'ENDED', endedAt: new Date() },
+    data: { status: neverAnswered ? 'MISSED' : 'ENDED', endedAt: new Date() },
   });
 
   const otherUserId = call.callerId === userId ? call.calleeId : call.callerId;

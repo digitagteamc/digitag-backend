@@ -125,6 +125,14 @@ async function createCollaboration(
 
   const receiver = await prisma.user.findUnique({ where: { id: receiverId } });
   if (!receiver) throw ApiError.notFound('Recipient user not found');
+  // One phone number can hold a Creator and a Freelancer profile (same account):
+  // those are the same person, so they can't collaborate or hire each other.
+  if (receiver.accountId) {
+    const sender = await prisma.user.findUnique({ where: { id: senderId }, select: { accountId: true } });
+    if (sender?.accountId && sender.accountId === receiver.accountId) {
+      throw ApiError.badRequest('This is your own profile. Switch to another account to collaborate with it.');
+    }
+  }
 
   const allowedReceiverRoles = COLLAB_TARGET_ROLES[senderRole] || [];
   if (!allowedReceiverRoles.includes(receiver.role)) {
