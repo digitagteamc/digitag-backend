@@ -1,4 +1,5 @@
 const apn = require('apn');
+const { allowedUserIds } = require('../outboundGuard');
 const { prisma } = require('../../config/db');
 const env = require('../../config/env');
 const logger = require('../../utils/logger');
@@ -37,6 +38,7 @@ function getProvider() {
 async function sendIncomingCallVoipPush(userId, { callId, channelName, callerName, callerId }) {
   const client = getProvider();
   if (!client) return;
+  if (!(await allowedUserIds([userId], 'voip')).length) return; // dev / staging allowlist
 
   const devices = await prisma.fcmDevice.findMany({
     where: { userId, voipToken: { not: null } },

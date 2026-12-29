@@ -1,4 +1,5 @@
 const env = require('../../config/env');
+const { phoneAllowed } = require('../outboundGuard');
 const logger = require('../../utils/logger');
 
 function configured() {
@@ -22,6 +23,8 @@ async function sendTicketMessage({ to, name, eventName, posterImageUrl, qrImageU
     logger.warn('[WhatsApp] AISENSY_API_KEY/AISENSY_CAMPAIGN_NAME not set — skipping send', { to });
     return 'skipped';
   }
+
+  if (!phoneAllowed(to)) return 'skipped'; // dev / staging allowlist (outboundGuard)
 
   try {
     const destination = to.replace(/\D/g, '');

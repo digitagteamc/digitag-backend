@@ -1,6 +1,7 @@
 const { prisma } = require('../../config/db');
 const admin = require('../../config/firebase');
 const logger = require('../../utils/logger');
+const { allowedUserIds } = require('../outboundGuard');
 
 // FCM error codes that mean the token is permanently dead (app uninstalled,
 // token rotated, etc.) — safe to delete the device row so we stop pushing to it.
@@ -68,6 +69,9 @@ async function sendToUser(userId, buildMessage, { respectNotificationSetting = t
     if (user && user.pushNotificationsEnabled === false) return;
   }
 
+  // Dev / staging: only allowlisted people get a real push (see outboundGuard).
+  if (!(await allowedUserIds([userId], 'push')).length) return;
+
   const tokens = await getTokensForUser(userId);
   if (tokens.length === 0) return;
 
@@ -124,9 +128,12 @@ async function sendBroadcast(userIds, buildMessage, { skipPersist = false, broad
     }).catch((err) => logger.error('[Notification] batch persist failed', { err: err.message }));
   }
 
+  // Dev / staging: only allowlisted people get a real push (see outboundGuard).
+  const deliverTo = await allowedUserIds(userIds, 'broadcast');
+  if (!deliverTo.length) return { sentCount: 0 };
   const [devices, users] = await Promise.all([
-    prisma.fcmDevice.findMany({ where: { userId: { in: userIds } }, select: { token: true } }),
-    prisma.user.findMany({ where: { id: { in: userIds } }, select: { fcmToken: true } }),
+    prisma.fcmDevice.findMany({ where: { userId: { in: deliverTo } }, select: { token: true } }),
+    prisma.user.findMany({ where: { id: { in: deliverTo } }, select: { fcmToken: true } }),
   ]);
   const tokens = [...new Set([
     ...devices.map((d) => d.token),
@@ -212,7 +219,9 @@ async function sendPersonalizedBroadcast(userIds, { title, body, data, broadcast
   }).catch((err) => logger.error('[Notification] personalized batch persist failed', { err: err.message }));
 
   const perTokenMessages = [];
-  for (const userId of userIds) {
+  // Dev / staging: only allowlisted people get a real push (see outboundGuard).
+  const deliverTo = await allowedUserIds(userIds, 'personalized broadcast');
+  for (const userId of deliverTo) {
     const name = nameById.get(userId) || 'there';
     const tokens = tokensByUser.get(userId) || new Set();
     for (const token of tokens) {
