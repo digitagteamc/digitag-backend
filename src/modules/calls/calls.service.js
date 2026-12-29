@@ -8,6 +8,7 @@ const voip = require('../../services/push/voip.service');
 const { assertNotBlocked } = require('../blocks/block.service');
 const { displayName } = require('../../utils/userHelpers');
 const { assertNoAgencyContact } = require('../brands/agencyContact');
+const cache = require('../../services/cache/cache.service');
 
 const TOKEN_EXPIRY_SECONDS = 3600;
 
@@ -80,6 +81,14 @@ async function initiateCall(callerId, calleeId) {
   const call = await prisma.call.create({
     data: { callerId, calleeId, channelName },
   });
+
+  // A call shows in the chat's history, so it counts as activity: move that
+  // conversation to the top of both people's chat lists.
+  await prisma.conversation.updateMany({
+    where: { OR: [{ participantAId: callerId, participantBId: calleeId }, { participantAId: calleeId, participantBId: callerId }] },
+    data: { lastMessageAt: new Date() },
+  }).catch(() => {});
+  await Promise.all([cache.del(`conversations:${callerId}`), cache.del(`conversations:${calleeId}`)]).catch(() => {});
 
   const callerName = displayName(caller, 'DigiTag User');
 

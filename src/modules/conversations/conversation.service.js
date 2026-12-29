@@ -89,7 +89,7 @@ async function listConversations(userId) {
   const [rows, unreadGroups] = await Promise.all([
     prisma.conversation.findMany({
       where: { OR: [{ participantAId: userId }, { participantBId: userId }] },
-      orderBy: [{ lastMessageAt: 'desc' }, { createdAt: 'desc' }],
+      orderBy: [{ lastMessageAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
       include: {
         participantA: userInclude,
         participantB: userInclude,
@@ -117,6 +117,12 @@ async function listConversations(userId) {
     select: { blockerId: true, blockedId: true },
   });
   const blockedIds = new Set(blocks.map((b) => (b.blockerId === userId ? b.blockedId : b.blockerId)));
+
+  // Most recent activity first. Postgres sorts NULLs first on DESC, so chats
+  // with no message yet ("Say hi…") used to sit above live conversations; rank
+  // each by its last message, or by when it was opened if it has none.
+  const activity = (c) => new Date(c.lastMessageAt || c.createdAt).getTime();
+  rows.sort((a, b) => activity(b) - activity(a));
 
   const result = rows.map((c) => {
     const other = c.participantAId === userId ? c.participantB : c.participantA;
@@ -156,11 +162,21 @@ async function getConversationById(userId, id) {
     if (stillActive) collabStatus = 'ACCEPTED';
   }
 
-  const isBlockedPair = other ? await isBlockedBetween(userId, other.id) : false;
+  // Which way a block goes, so the chat screen can hide the composer and say
+  // "You blocked X" (with Unblock) or "You can't reply to this chat".
+  const blocks = other ? await prisma.block.findMany({
+    where: { OR: [{ blockerId: userId, blockedId: other.id }, { blockerId: other.id, blockedId: userId }] },
+    select: { blockerId: true },
+  }) : [];
+  const blockedByMe = blocks.some((b) => b.blockerId === userId);
+  const blockedMe = blocks.some((b) => b.blockerId !== userId);
+  const isBlockedPair = blockedByMe || blockedMe;
 
   return {
     id: c.id,
     collaborationId: c.collaborationId,
+    blockedByMe,
+    blockedMe,
     // Lets the chat screen lock the composer (e.g. COMPLETED = read-only chat)
     // instead of the user discovering it via a failed send.
     collabStatus,
