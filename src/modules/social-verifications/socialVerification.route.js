@@ -9,6 +9,7 @@ const router = Router();
 const platform = Joi.string().valid('YOUTUBE', 'FACEBOOK').required();
 
 router.post('/start', authenticate, validateRequest({ body: Joi.object({ platform }) }), controller.start);
+router.get('/mine', authenticate, controller.mine);
 router.get('/status/:id', authenticate, validateRequest({ params: Joi.object({ id: uuid.required() }) }), controller.status);
 // The redirect_uri we send Google/Facebook is lowercased (see authUrl() in the service —
 // it must exactly match what's registered in each provider's console), so this is the one

@@ -41,6 +41,11 @@ const igVerifiedSelect = {
     orderBy: [{ followers: { sort: 'desc', nulls: 'last' } }],
     take: 1,
   },
+  // Verified YouTube / Facebook accounts, so cards only mark those platforms as verified.
+  socialVerifications: {
+    where: { status: 'VERIFIED' },
+    select: { platform: true, handle: true, followers: true, socialAccountId: true },
+  },
 };
 const isIgVerified = (u) => Boolean(u.instagramVerifications?.length);
 /** Public Instagram numbers for a card, or null when Instagram gave us none. */
@@ -110,6 +115,21 @@ function shapeUser(u, categoryMap) {
     // Followers / engagement rate / average reel views from their biggest
     // verified Instagram account (null when Instagram gave us nothing).
     instagram: instagramCardStats(u),
+    ...socialCardFields(u),
+  };
+}
+
+/** Which platforms are verified, with the verified YouTube channel's subscribers. */
+function socialCardFields(u) {
+  const sv = u.socialVerifications || [];
+  const yt = sv.filter((v) => v.platform === 'YOUTUBE').sort((a, b) => (b.followers ?? -1) - (a.followers ?? -1))[0];
+  return {
+    instagramVerified: isIgVerified(u),
+    youtubeVerified: Boolean(yt),
+    facebookVerified: sv.some((v) => v.platform === 'FACEBOOK'),
+    youtubeChannelId: yt?.socialAccountId || null,
+    ...(yt && yt.followers != null ? { youtubeFollowers: yt.followers } : {}),
+    ...(yt && yt.handle && !u.creatorProfile?.youtubeHandle ? { youtubeHandle: yt.handle } : {}),
   };
 }
 
@@ -462,6 +482,17 @@ async function listSimilar(viewer, userId, { limit = 6 } = {}) {
   })));
 }
 
+// Typed as a "city" but not one: states, union territories and the country.
+const NOT_A_CITY = new Set([
+  'india', 'andhra pradesh', 'arunachal pradesh', 'assam', 'bihar', 'chhattisgarh', 'goa', 'gujarat', 'haryana',
+  'himachal pradesh', 'jharkhand', 'karnataka', 'kerala', 'madhya pradesh', 'maharashtra', 'manipur', 'meghalaya',
+  'mizoram', 'nagaland', 'odisha', 'orissa', 'punjab', 'rajasthan', 'sikkim', 'tamil nadu', 'tamilnadu', 'telangana',
+  'tripura', 'uttar pradesh', 'uttarakhand', 'west bengal', 'andaman and nicobar islands', 'dadra and nagar haveli',
+  'daman and diu', 'jammu and kashmir', 'ladakh', 'lakshadweep', 'puducherry', 'ap', 'ts', 'up',
+]);
+// Cities re-counted per request (the most common first parts); the home shows at most 30.
+const CITY_CANDIDATES = 60;
+
 /** "Hyderabad, Telangana" / " hyderabad " → "Hyderabad". */
 function cityOf(location) {
   const first = String(location || '').split(',')[0].replace(/\s+/g, ' ').trim();
@@ -499,22 +530,37 @@ async function listCities(viewer, { role = ROLES.CREATOR, limit = 12 } = {}) {
     prisma.user.count({ where: listableWhere(targetRole, null) }),
   ]);
 
-  const byCity = new Map();
+  // Candidate cities: the first part of each free-text location ("Hyderabad, Telangana"
+  // → "Hyderabad"), skipping states / the country people sometimes type as their city.
+  const firstParts = new Map();
   for (const p of profiles) {
     const city = cityOf(p.location);
-    if (!city) continue;
-    const entry = byCity.get(city) || { city, count: 0, categories: new Set() };
-    entry.count += 1;
-    if (p.categoryId) entry.categories.add(p.categoryId);
-    for (const c of p.categories || []) entry.categories.add(c);
-    byCity.set(city, entry);
+    if (!city || NOT_A_CITY.has(city.toLowerCase())) continue;
+    firstParts.set(city, (firstParts.get(city) || 0) + 1);
   }
-  const all = [...byCity.values()]
-    .map(({ city, count, categories }) => ({ city, count, categoryCount: categories.size }))
+  const candidates = [...firstParts.entries()].sort((a, b) => b[1] - a[1]).slice(0, CITY_CANDIDATES).map(([c]) => c);
+
+  // Count the way the city's list finds people (location contains the city, any case), so the
+  // number on a card matches what opens: "Madhapur, Hyderabad" counts for Hyderabad too.
+  const lowered = profiles.map((p) => ({ loc: String(p.location || '').toLowerCase(), p }));
+  const statFor = (city) => {
+    const needle = city.toLowerCase();
+    let count = 0;
+    const categories = new Set();
+    for (const { loc, p } of lowered) {
+      if (!loc.includes(needle)) continue;
+      count += 1;
+      if (p.categoryId) categories.add(p.categoryId);
+      for (const c of p.categories || []) categories.add(c);
+    }
+    return { city, count, categoryCount: categories.size };
+  };
+  const all = candidates
+    .map(statFor)
     .sort((a, b) => b.count - a.count || a.city.localeCompare(b.city));
 
   const mine = await viewerCity(viewer);
-  const near = mine ? (all.find((c) => c.city === mine) || { city: mine, count: 0, categoryCount: 0 }) : null;
+  const near = mine ? (all.find((c) => c.city === mine) || statFor(mine)) : null;
   const take = Math.min(Math.max(Number(limit) || 12, 1), 30);
   return { total, near, cities: all.filter((c) => c.city !== near?.city).slice(0, take) };
 }

@@ -152,4 +152,15 @@ async function complete(platform, query) {
 }
 async function status(userId, id) { const record = await prisma.socialVerification.findFirst({ where: { id, userId } }); if (!record) throw ApiError.notFound('Verification record not found'); if (record.status === 'PENDING' && record.expiresAt < new Date()) return prisma.socialVerification.update({ where: { id }, data: { status: 'EXPIRED' } }); return record; }
 const appRedirect = (id, status) => `${env.APP_DEEP_LINK_URL}?id=${encodeURIComponent(id)}&status=${encodeURIComponent(status)}`;
-module.exports = { start, status, complete, appRedirect };
+/** The caller's verified YouTube / Facebook accounts (edit-profile shows these as verified). */
+async function mine(userId) {
+  const rows = await prisma.socialVerification.findMany({
+    where: { userId, status: 'VERIFIED' },
+    select: { platform: true, accountName: true, handle: true, followers: true, verifiedAt: true },
+    orderBy: { verifiedAt: 'desc' },
+  });
+  const pick = (pl) => rows.find((r) => r.platform === pl) || null;
+  return { YOUTUBE: pick('YOUTUBE'), FACEBOOK: pick('FACEBOOK') };
+}
+
+module.exports = { start, status, complete, appRedirect, mine };
