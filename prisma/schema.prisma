@@ -848,6 +848,11 @@ model SocialVerification {
   status          SocialVerificationStatus @default(PENDING)
   socialAccountId String?
   accountName     String?
+  // YouTube: channel @handle and subscriber count, kept here so they survive a
+  // verify done before the profile exists, and refreshed by channel id.
+  handle          String?
+  followers       Int?
+  statsUpdatedAt  DateTime?
   failureReason   String?
   expiresAt       DateTime
   verifiedAt      DateTime?

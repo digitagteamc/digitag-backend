@@ -13,6 +13,7 @@ const { scheduleCampaignDigest } = require('./jobs/campaignDigest');
 const { scheduleAdRequestReminders } = require('./jobs/adRequestReminders');
 const { scheduleInstagramTokenKeeper } = require('./jobs/instagramTokenKeeper');
 const { scheduleInstagramStatsRefresh } = require('./jobs/instagramStatsRefresh');
+const { scheduleYoutubeStatsRefresh } = require('./jobs/youtubeStatsRefresh');
 const { scheduleCollabTrackerReminders } = require('./jobs/collabTrackerReminders');
 const { scheduleNewCreatorsAlert } = require('./jobs/newCreatorsAlert');
 const { scheduleSmartMatchAlert } = require('./jobs/smartMatchAlert');
@@ -28,6 +29,7 @@ async function bootstrap() {
   scheduleAdRequestReminders();
   scheduleInstagramTokenKeeper();
   scheduleInstagramStatsRefresh();
+  scheduleYoutubeStatsRefresh();
   scheduleCollabTrackerReminders();
   scheduleNewCreatorsAlert();
   scheduleSmartMatchAlert();

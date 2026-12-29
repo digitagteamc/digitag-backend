@@ -5,6 +5,7 @@ const userService = require('../users/user.service');
 const { generateTagId } = require('../../utils/generateTagId');
 const { ensureUserTag } = require('../../utils/generateUserTag');
 const { isEmailVerifiedForUser } = require('../../services/email/emailOtp.service');
+const { syncProfileYoutube } = require('../social-verifications/youtubeStats');
 
 async function attachInstagramAccounts(profile) {
   const instagramAccounts = await prisma.instagramVerification.findMany({
@@ -71,7 +72,13 @@ function buildProfileService({ model, role }) {
 
     const tagId = await generateTagId({ role, model });
 
-    const profile = await delegate().create({ data: { ...data, userId, tagId } });
+    let profile = await delegate().create({ data: { ...data, userId, tagId } });
+
+    // YouTube verified during signup (before this row existed): bring the channel's
+    // handle and subscriber count over now. Never blocks signup.
+    if (await syncProfileYoutube(userId).catch(() => false)) {
+      profile = await delegate().findUnique({ where: { userId } });
+    }
 
     // Admin-only internal tag — never surfaced to the app, so a failure here
     // must not break signup for the user.

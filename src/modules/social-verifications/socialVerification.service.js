@@ -72,7 +72,7 @@ async function socialAccount(platform, code) {
     // Prefer the human @handle for the stored profile field — raw UC… channel IDs
     // don't resolve under youtube.com/@…. Dedupe still keys on the immutable id.
     const handle = (channel.snippet?.customUrl || '').replace(/^@/, '') || channel.id;
-    return { id: channel.id, handle, name: channel.snippet?.title || channel.id, followers: Number(channel.statistics?.subscriberCount) || null };
+    return { id: channel.id, handle, name: channel.snippet?.title || channel.id, followers: channel.statistics?.hiddenSubscriberCount || channel.statistics?.subscriberCount == null ? null : Number(channel.statistics.subscriberCount) };
   }
   // Prefer a Page the user manages (a real public presence) over their personal
   // profile, when pages_show_list is enabled and approved. Falls through to the
@@ -130,7 +130,13 @@ async function complete(platform, query) {
         ...(currentUser?.accountId ? { user: { accountId: currentUser.accountId } } : { userId: record.userId }),
       },
     });
-    await prisma.socialVerification.update({ where: { id }, data: { status: 'VERIFIED', socialAccountId: account.id, accountName: account.name, verifiedAt: new Date() } });
+    await prisma.socialVerification.update({
+      where: { id },
+      data: {
+        status: 'VERIFIED', socialAccountId: account.id, accountName: account.name, verifiedAt: new Date(),
+        ...(platform === 'YOUTUBE' ? { handle: account.handle || null, followers: account.followers, statsUpdatedAt: new Date() } : {}),
+      },
+    });
     const data = platform === 'YOUTUBE' ? { youtubeHandle: account.handle || account.id, ...(account.followers !== null ? { youtubeFollowers: account.followers } : {}) } : { facebookHandle: account.id };
     await prisma.user.findUnique({ where: { id: record.userId }, select: { role: true } }).then((user) => user?.role === 'CREATOR' ? prisma.creatorProfile.updateMany({ where: { userId: record.userId }, data }) : prisma.freelancerProfile.updateMany({ where: { userId: record.userId }, data }));
     return { id, status: 'VERIFIED' };

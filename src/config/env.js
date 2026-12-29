@@ -103,6 +103,8 @@ const env = {
   APP_DEEP_LINK_URL: optional('APP_DEEP_LINK_URL', 'digitag://social-verify'),
   GOOGLE_OAUTH_CLIENT_ID: optional('GOOGLE_OAUTH_CLIENT_ID'),
   GOOGLE_OAUTH_CLIENT_SECRET: optional('GOOGLE_OAUTH_CLIENT_SECRET'),
+  // Server key for the public YouTube Data API (channels.list by id): refreshes verified channels' subscriber counts.
+  YOUTUBE_API_KEY: optional('YOUTUBE_API_KEY'),
   FACEBOOK_APP_ID: optional('FACEBOOK_APP_ID'),
   FACEBOOK_APP_SECRET: optional('FACEBOOK_APP_SECRET'),
   FACEBOOK_LOGIN_CONFIG_ID: optional('FACEBOOK_LOGIN_CONFIG_ID'), // required for "Facebook Login for Business" apps
