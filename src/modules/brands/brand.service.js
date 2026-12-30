@@ -206,9 +206,12 @@ function withDisplayFields(profile) {
 }
 
 /** Agency Home: approved brands on Digitag, newest first. Public card fields only. */
-async function listBrandDirectory(query = {}) {
+async function listBrandDirectory(query = {}, viewer = null) {
   const { skip, take, page, limit } = parsePagination(query);
   const where = { approvalStatus: 'APPROVED', user: { role: ROLES.BRAND, status: 'ACTIVE' } };
+  // Leave out the agency's own Brand profile (same phone number): no intro to yourself.
+  const me = viewer?.id ? await prisma.user.findUnique({ where: { id: viewer.id }, select: { accountId: true } }) : null;
+  if (me?.accountId) where.user.OR = [{ accountId: null }, { accountId: { not: me.accountId } }];
   if (query.search) {
     where.OR = [
       { name: { contains: query.search, mode: 'insensitive' } },

@@ -73,7 +73,7 @@ const adTypes = asyncHandler(async (req, res) => {
 });
 
 const directory = asyncHandler(async (req, res) => {
-  const { items, meta } = await service.listBrandDirectory(req.query);
+  const { items, meta } = await service.listBrandDirectory(req.query, req.user);
   return success(res, { message: MESSAGES.GENERIC.FETCHED, data: items, meta });
 });
 
