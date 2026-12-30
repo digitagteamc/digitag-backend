@@ -257,7 +257,8 @@ async function getGig(user, id) {
     return shapeGig(g, { isMine, myApplication: mine?.status || null, myApplicationDetail: mine || null });
   }
   const applications = await prisma.collaboration.findMany({
-    where: { postId: id },
+    // Pending applications from deleted accounts can't be hired; hide them.
+    where: { postId: id, NOT: { status: 'PENDING', sender: { status: 'DELETED' } } },
     orderBy: { createdAt: 'desc' },
     select: {
       id: true, status: true, quoteAmount: true, message: true, sampleLinks: true, createdAt: true,

@@ -12,8 +12,9 @@ const push = require('../../services/push/push.service');
  */
 
 const TABS = {
-  new: { status: 'PENDING', ownerSavedAt: null },
-  saved: { status: 'PENDING', ownerSavedAt: { not: null } },
+  // Pending responses from deleted accounts can't be hired; leave them out.
+  new: { status: 'PENDING', ownerSavedAt: null, sender: { status: { not: 'DELETED' } } },
+  saved: { status: 'PENDING', ownerSavedAt: { not: null }, sender: { status: { not: 'DELETED' } } },
   hired: { status: { in: ['ACCEPTED', 'COMPLETED'] } },
   declined: { status: 'DECLINED' },
 };

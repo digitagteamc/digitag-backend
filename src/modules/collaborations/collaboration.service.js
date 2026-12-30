@@ -406,6 +406,8 @@ async function respondToCollaboration(userId, collabId, action, { note = null, c
     const me = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
     if (isCompanyRole(me?.role)) await assertApprovedBrand(userId);
     responderIsAgency = me?.role === ROLES.AGENCY;
+    const sender = await prisma.user.findUnique({ where: { id: collab.senderId }, select: { status: true } });
+    if (sender?.status === 'DELETED') throw ApiError.badRequest('This person deleted their account');
   }
   if (collab.status !== 'PENDING') {
     throw ApiError.badRequest(`Request is already ${collab.status.toLowerCase()}`);

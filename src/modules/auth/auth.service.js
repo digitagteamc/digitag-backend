@@ -642,6 +642,12 @@ async function deleteAccount(userId) {
             prisma.follow.deleteMany({ where: { OR: [{ followerId: profile.id }, { followingId: profile.id }] } }),
             prisma.block.deleteMany({ where: { OR: [{ blockerId: profile.id }, { blockedId: profile.id }] } }),
             prisma.savedPost.deleteMany({ where: { userId: profile.id } }),
+            // Open requests die with the account: a creator could still see a deleted
+            // freelancer in their gig applicants, hire them, and land in a chat with "Deleted User".
+            prisma.collaboration.updateMany({
+                where: { status: 'PENDING', OR: [{ senderId: profile.id }, { receiverId: profile.id }] },
+                data: { status: 'CANCELLED' },
+            }),
             prisma.notification.deleteMany({ where: { userId: profile.id } }),
             prisma.socialVerification.deleteMany({ where: { userId: profile.id } }),
             prisma.instagramVerification.deleteMany({ where: { userId: profile.id } }),
