@@ -305,13 +305,19 @@ async function openRequirementsWhere(user, query) {
   if (query.targetType === 'AGENCIES') where.requirementTarget = 'AGENCIES';
   else if (query.targetType === 'CREATORS') and.push(creatorTargetWhere);
 
-  const blocks = await prisma.block.findMany({
-    where: { OR: [{ blockerId: user.id }, { blockedId: user.id }] },
-    select: { blockerId: true, blockedId: true },
-  });
+  const [blocks, me] = await Promise.all([
+    prisma.block.findMany({
+      where: { OR: [{ blockerId: user.id }, { blockedId: user.id }] },
+      select: { blockerId: true, blockedId: true },
+    }),
+    prisma.user.findUnique({ where: { id: user.id }, select: { accountId: true } }),
+  ]);
   if (blocks.length) {
     where.userId = { notIn: blocks.map((b) => (b.blockerId === user.id ? b.blockedId : b.blockerId)) };
   }
+  // Campaigns from the viewer's own Brand / Agency profile (same phone number) are left out:
+  // applying to them is refused ("This is your own profile"), only after filling the form.
+  if (me?.accountId) and.push({ user: { OR: [{ accountId: null }, { accountId: { not: me.accountId } }] } });
   return where;
 }
 
