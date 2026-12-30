@@ -330,12 +330,24 @@ async function createPost(user, data) {
       // One bulk block-list query instead of a per-recipient isBlockedBetween
       // call — the whole point of sendBroadcast is avoiding per-user
       // round-trips at scale, so exclusion has to batch the same way.
+      //
+      // Also skips the poster's other profiles on the same phone (shared accountId):
+      // a Brand's own Creator profile was told "New campaign for you" about its own post.
       const getBlockedIds = async () => {
-        const blocks = await prisma.block.findMany({
-          where: { OR: [{ blockerId: user.id }, { blockedId: user.id }] },
-          select: { blockerId: true, blockedId: true },
-        });
-        return new Set(blocks.map((b) => (b.blockerId === user.id ? b.blockedId : b.blockerId)));
+        const [blocks, me] = await Promise.all([
+          prisma.block.findMany({
+            where: { OR: [{ blockerId: user.id }, { blockedId: user.id }] },
+            select: { blockerId: true, blockedId: true },
+          }),
+          prisma.user.findUnique({ where: { id: user.id }, select: { accountId: true } }),
+        ]);
+        const siblings = me?.accountId
+          ? await prisma.user.findMany({ where: { accountId: me.accountId }, select: { id: true } })
+          : [];
+        return new Set([
+          ...blocks.map((b) => (b.blockerId === user.id ? b.blockedId : b.blockerId)),
+          ...siblings.map((u) => u.id),
+        ]);
       };
 
       if (user.role === ROLES.CREATOR && data.category) {

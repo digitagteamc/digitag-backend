@@ -110,11 +110,19 @@ async function createGig(user, body) {
   return shapeGig(gig, { isMine: true });
 }
 
+/** Profiles on the same phone share an accountId; they can't hire each other. */
+async function otherAccountsOnly(userId) {
+  const me = await prisma.user.findUnique({ where: { id: userId }, select: { accountId: true } });
+  return me?.accountId ? { OR: [{ accountId: null }, { accountId: { not: me.accountId } }] } : {};
+}
+
 /** Active freelancers whose skills fit the gig, best first (same city and pay break ties). */
 async function matchingFreelancers(gig, take = ALERT_LIMIT) {
+  // Not the poster's own Freelancer profile (same phone): it got "New gig" for its own post.
+  const notMine = await otherAccountsOnly(gig.userId);
   const [pool, allCats, blocks] = await Promise.all([
     prisma.user.findMany({
-      where: { role: ROLES.FREELANCER, status: 'ACTIVE', id: { not: gig.userId }, freelancerProfile: { isNot: null } },
+      where: { role: ROLES.FREELANCER, status: 'ACTIVE', id: { not: gig.userId }, freelancerProfile: { isNot: null }, ...notMine },
       select: { id: true, freelancerProfile: { select: { skills: true, categories: true, location: true, hourlyRate: true, availability: true } } },
       take: 2000,
     }),
@@ -163,12 +171,14 @@ async function alertFreelancers(gig) {
 /** Open gigs for a freelancer: best fit first, then newest. Others see newest first. */
 async function listGigs(user, { skill, page = 1, limit = 20 } = {}) {
   const now = new Date();
-  const [blocks, mine] = await Promise.all([
+  const [blocks, mine, notMine] = await Promise.all([
     prisma.block.findMany({ where: { OR: [{ blockerId: user.id }, { blockedId: user.id }] }, select: { blockerId: true, blockedId: true } }),
     prisma.collaboration.findMany({
       where: { senderId: user.id, post: { kind: 'GIG' } },
       select: { postId: true, status: true },
     }),
+    // Gigs from the viewer's other profiles: applying fails with "This is your own profile".
+    otherAccountsOnly(user.id),
   ]);
   const blocked = [...new Set(blocks.flatMap((b) => [b.blockerId, b.blockedId]))].filter((id) => id !== user.id);
   const where = {
@@ -177,7 +187,7 @@ async function listGigs(user, { skill, page = 1, limit = 20 } = {}) {
     isActive: true,
     isHidden: false,
     userId: { notIn: [user.id, ...blocked] },
-    user: { status: 'ACTIVE' },
+    user: { status: 'ACTIVE', ...notMine },
     OR: [{ deadline: null }, { deadline: { gte: startOfToday(now) } }],
     ...(skill ? { gigSkill: skill } : {}),
   };
