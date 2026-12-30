@@ -80,7 +80,7 @@ async function getPublicProfileByTag(tagId) {
     prisma.follow.count({ where: { followingId: user.id } }),
     prisma.follow.count({ where: { followerId: user.id } }),
     prisma.collaboration.count({
-      where: { status: 'ACCEPTED', OR: [{ senderId: user.id }, { receiverId: user.id }] },
+      where: { status: { in: ['ACCEPTED', 'COMPLETED'] }, OR: [{ senderId: user.id }, { receiverId: user.id }] },
     }),
     prisma.instagramVerification.findMany({
       where: { userId: user.id, status: 'VERIFIED' },
@@ -218,7 +218,8 @@ async function getUserById(id, viewerId) {
     prisma.follow.count({ where: { followerId: id } }),
     prisma.collaboration.count({
       where: {
-        status: 'ACCEPTED',
+        // Ongoing and finished: finished work used to drop out, so 'Collabs' read lower than 'Projects done'.
+        status: { in: ['ACCEPTED', 'COMPLETED'] },
         OR: [{ senderId: id }, { receiverId: id }],
       },
     }),
@@ -300,7 +301,7 @@ async function getUserStats(id) {
     prisma.follow.count({ where: { followingId: id } }),
     prisma.follow.count({ where: { followerId: id } }),
     prisma.collaboration.count({
-      where: { status: 'ACCEPTED', OR: [{ senderId: id }, { receiverId: id }] },
+      where: { status: { in: ['ACCEPTED', 'COMPLETED'] }, OR: [{ senderId: id }, { receiverId: id }] },
     }),
     // Finished work (freelancer profile's "Projects done").
     prisma.collaboration.count({
